@@ -58,6 +58,11 @@ since you last looked, dimmed = its machine is offline. Drag on empty tarmac
 to rubber-band select several planes; dragging any selected plane moves the
 whole group.
 
+The page loads light: the tarmac needs every plane's settings and status but
+not its conversation, so a plane's boxes are fetched when you board it (a big
+one shows "loading boxes…" for a moment) and then stay live until the page
+reconnects. See *Lite browsers* under Protocol.
+
 Not every tile is a claude session: **📝 notes** (＋ → "📝 note") are plain
 text files living in the shelf doc itself — no machine, no model, no
 transcript. A note parks on the tarmac like any plane (dashed border), boards
@@ -443,7 +448,16 @@ leaves localhost:
 ## Protocol (for tinkering)
 
 WS to the tower: `{type:"auth", role:"browser"|"host", pass, host?, info?}` →
-`{type:"doc"}` then `{type:"delta"}` stream. Writers send
+`{type:"doc"}` then `{type:"delta"}` stream.
+**Lite browsers** (the page): auth with `lite: true, open: [ids]` and the doc
+leaves out the boxes of every plane not in `open` (13 MB → ~100 KB here),
+except user boxes that are pending (⏭ counts) or under 15 min old (the outbox
+check). `{type:"open", ids}` → `{type:"opened", id, delta}` brings a plane's
+whole `messages` as a versioned shelf patch; an opened plane then stays live
+for that socket. Deltas are filtered per socket to match: boxes of unopened
+planes are dropped, and the kept ones are always sent whole with their
+versions. A browser that doesn't ask (an older page, icon watch) and every
+ground crew get the full doc and every delta. Writers send
 `{type:"update", patch}` (unversioned; the tower is the single merge point).
 Browsers: `run` / `queue` / `pump` / `interrupt` / `addbox` / `fs` / `term` / `ember` /
 `ctxtrim {op: plan|apply|undo, frac}`.
@@ -451,7 +465,8 @@ Daemons: `addbox` / `run-done` / `fs-res` / `ctxtrim-res`. HTTP (curl-able, all 
 `pass`): `POST /update`, `POST /run {id, text?}`, `POST /pump {id}`,
 `POST /wake {id}`, `POST /queue {id, text}`, `POST /ember {id, action}`,
 `POST /icon`, `POST /whisper`, `GET /dictate/vocab`, `POST /dictate/chunk`
-(audio → NDJSON, one line per engine), `POST /dictate/merge`; `GET /doc`, `GET /health`,
+(audio → NDJSON, one line per engine), `POST /dictate/merge`; `GET /doc` (all of it;
+`?lite=1&open=<id>,…` = the lite doc, as `tarmac.js show` uses), `GET /health`,
 `GET /icon/<id>.png`.
 
 The doc:

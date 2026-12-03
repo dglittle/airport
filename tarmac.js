@@ -31,7 +31,8 @@ const [cmd, id, ...rest] = process.argv.slice(2);
 
 const post = (p, body) => fetch(BASE + p, { method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ pass: PASS, ...body }) }).then((r) => r.json());
-const getDoc = () => fetch(BASE + "/doc?pass=" + encodeURIComponent(PASS)).then((r) => r.json()).then((j) => j.doc[0]);
+// open = one plane's boxes only (?lite: every plane's settings + that plane's messages; an older tower sends it all)
+const getDoc = (open) => fetch(BASE + "/doc?pass=" + encodeURIComponent(PASS) + (open ? "&lite=1&open=" + encodeURIComponent(open) : "")).then((r) => r.json()).then((j) => j.doc[0]);
 const ago = (t) => { if (!t) return "never"; const m = Math.round((Date.now() - t) / 60000);
   return m < 60 ? m + "m" : m < 2880 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d"; };
 const boxes = (s) => Object.keys(s.messages || {}).sort().map((k) => s.messages[k]);
@@ -84,7 +85,7 @@ const PUBLIC = conf("AIRPORT_PUBLIC_URL", "") || conf("AIRPORT_SERVER", "").repl
       if (lastAi) console.log(`    last: ${one(lastAi.text, 220)}`);
     }
   } else if (cmd === "show") {
-    const s = (await getDoc()).sessions[id]; if (!s) throw new Error("no plane " + id);
+    const s = (await getDoc(id)).sessions[id]; if (!s) throw new Error("no plane " + id);
     const n = Number(rest[0]) || 6;
     const { messages, systemPrompt, ...p } = s;
     console.log(JSON.stringify({ ...p, systemPrompt: one(systemPrompt, 300) }));

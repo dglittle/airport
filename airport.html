@@ -1000,6 +1000,12 @@ function hosts(){ return (doc[0] && doc[0].hosts) || {}; }
 function sess(id){ return sessions()[id] || {}; }
 function hostUp(name){ return !!(hosts()[name] || {}).online; }
 function boxesOf(s){ return Object.keys(s.messages || {}).sort().map(k => ({ key: k, ...s.messages[k] })); }
+// 🪶 lite doc: the tower sends other planes' settings and status but not their boxes (only pending or recent
+// user boxes, for ⏭ counts and the outbox). A plane's boxes come with {type:"open"} → "opened", and stay live
+// for this connection. loaded = the planes whose boxes are here (null = all of them: an older tower).
+let loaded = null;
+const planeLoaded = (id) => !loaded || loaded.has(id);
+function needPlane(id){ if (id && loaded && !loaded.has(id)) send({ type: "open", ids: [id] }); }
 function fmtTok(n){ if (!n) return "–"; if (n >= 1e6) return (n/1e6).toFixed(1)+"M"; if (n >= 1e3) return Math.round(n/1e3)+"k"; return String(n); }
 function fmtDur(ms){ const s = ms/1000; if (s < 60) return s.toFixed(1)+"s"; const m = Math.floor(s/60); return m+"m "+Math.round(s%60)+"s"; }
 function fmtT(ts){ return ts ? new Date(ts).toLocaleTimeString([], {hour12:false}) : ""; }
@@ -1070,12 +1076,14 @@ function connect(){
   if (ws) { try { ws.onclose = null; ws.close(); } catch(_){} }
   setStat("warn", "connecting…");
   ws = new WebSocket(wsUrl());
-  ws.onopen = () => { send({ type: "auth", role: "browser", pass: localStorage.getItem(LS_PASS) || "", name: deviceGuess() }); };
+  ws.onopen = () => { send({ type: "auth", role: "browser", pass: localStorage.getItem(LS_PASS) || "", name: deviceGuess(),
+    lite: true, open: [view || (!placeRestored && place().plane)].filter(Boolean) }); };
   ws.onmessage = (e) => {
     let m; try { m = JSON.parse(e.data); } catch(_) { return; }
     if (m.type === "doc") {
       reconnectDelay = 1500;
-      doc = m.doc; setStat("ok", "live"); render(); checkPageVer(); outboxCheck();
+      doc = m.doc; loaded = m.lite ? new Set(m.open || []) : null;
+      setStat("ok", "live"); needPlane(view); render(); checkPageVer(); outboxCheck();
       if (!placeRestored) {
         placeRestored = true;
         const pn = place().plane;
@@ -1084,7 +1092,16 @@ function connect(){
       return;
     }
     if (m.type === "mem") { renderMem(m); return; }
-    if (m.type === "delta") { shelf_merge(doc, m.delta); render(); checkPageVer(); if (outbox().length) outboxCheck(); return; }
+    if (m.type === "delta") {
+      shelf_merge(doc, m.delta);
+      if (loaded) for (const id of loaded) if (!sessions()[id]) loaded.delete(id);   // deleted: if it comes back, it's a new plane
+      render(); checkPageVer(); if (outbox().length) outboxCheck(); return;
+    }
+    if (m.type === "opened") {
+      if (m.delta) shelf_merge(doc, m.delta);
+      if (loaded && sessions()[m.id]) loaded.add(m.id);
+      render(); if (outbox().length) outboxCheck(); return;
+    }
     if (m.type === "rekey") { try { localStorage.setItem(LS_PASS, m.key); } catch (_) {} return; } // paired: the QR's key → this browser's own
     if (m.type === "device-joined") {
       hint("📱 " + (m.name || "a device") + " joined");
@@ -1146,6 +1163,7 @@ $("gear").addEventListener("click", () => serverSheet());
 function openSession(id){
   if (view !== id) closeTerm();
   view = id; editing = null; confirming = null;
+  needPlane(id);
   placePut(p => { p.plane = id; });
   patch({ sessions: { [id]: { seenAt: Date.now() } } });
   loadDraft(id);
@@ -2042,6 +2060,7 @@ function buildCfg(cfg){
   on("c-sysmode", (el) => patch({ sessions: { [id]: { systemMode: el.value } } }));
   cfg.querySelector("#c-fork").addEventListener("click", () => {
     const s2 = sess(id);
+    if (!planeLoaded(id)) { chint("its boxes are still loading — fork in a moment"); return; }
     let fid, n = 1;
     do { fid = id + "-f" + n++; } while (sessions()[fid]);
     const copy = {};
@@ -2270,7 +2289,7 @@ function renderSession(){
     else if (colsFor !== view) { colsFor = view; lastRunSeen[view] = s.lastRunEndedAt || 0; refreshFs(); }  // columns still show another plane
     else if (s.lastRunEndedAt && lastRunSeen[view] !== s.lastRunEndedAt) { lastRunSeen[view] = s.lastRunEndedAt; refreshFs(); }
   }
-  const boxes = boxesOf(s);
+  const boxes = planeLoaded(view) ? boxesOf(s) : [];
   const stick = feedAtBottom();  // strictly at the bottom = follow new content; anywhere above = never move
   const msgs = ensureCfg();  // settings panel rides at the top of the same scroll
   syncCfg();                 // pull remote changes into non-focused fields
@@ -2549,9 +2568,9 @@ function reconcileFeed(msgs, s, boxes){
     if (!msgs.querySelector(".emptyfeed")) {
       const e = document.createElement("div");
       e.className = "emptyfeed"; e.dataset.bk = "__empty";
-      e.textContent = "empty hold — add a box below";
       msgs.prepend(e);
     }
+    msgs.querySelector(".emptyfeed").textContent = planeLoaded(view) ? "empty hold — add a box below" : "loading boxes…";
   }
   let prev = null;
   for (const it of items) {

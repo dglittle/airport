@@ -189,14 +189,103 @@ function save() {
 
 // ---------- clients + fanout ----------
 const clients = new Set(); // authed ws; ws._role = "browser"|"host", ws._host = name
-function broadcast(msg) {
-  const s = JSON.stringify(msg);
-  for (const ws of clients) if (ws.readyState === 1) { try { ws.send(s); } catch (_) {} }
-}
 function apply(patch) {
+  const was = {};   // each touched plane's version before the merge: a lite delta must tell a new plane from an edit
+  if (isObj(patch) && isObj(patch.sessions)) for (const id of Object.keys(patch.sessions)) { const v = sessVer(id); was[id] = Array.isArray(v) ? v[0] : v; }
   const delta = shelf_merge(doc, [patch, null]);
-  if (delta) { broadcast({ type: "delta", delta: delta }); save(); }
+  if (delta) { fanDelta(delta, was); save(); }
   return delta;
+}
+
+// ---------- 🪶 lite browsers: messages only for the planes they open ----------
+// A page that auths with {lite: true, open: [ids]} gets the doc without other planes' messages (the
+// bulk of it); {type:"open", ids} → {type:"opened", id, delta} then adds a plane's whole messages
+// subtree as a versioned shelf patch (the doc's own versions, so later deltas merge as before). An
+// opened plane stays live for that socket. For planes it hasn't opened, a socket still gets the boxes
+// the page reads on the tarmac: user boxes that are pending (⏭ queued counts) or under 15 min old (the
+// outbox check). Those keys are tracked per socket (ws._known) and always sent whole with their
+// versions, so an edit never lands on a box the page doesn't have. Pages that don't ask (old pages,
+// icon watch) and ground crews get the full doc and every delta, as before.
+const LITE_KEEP_MS = 15 * 60_000;
+const isObj = (o) => o && typeof o === "object" && !Array.isArray(o);
+const liteKeep = (b) => isObj(b) && b.role === "user" && (!b.synced || (b.ts || 0) > Date.now() - LITE_KEEP_MS);
+const sessVer = (id) => { const v = doc[1] && doc[1][1].sessions; return Array.isArray(v) ? v[1][id] : null; };
+const msgsVer = (id) => { const v = sessVer(id); return Array.isArray(v) && Array.isArray(v[1].messages) ? v[1].messages : null; };
+// the boxes a lite socket keeps for a plane it hasn't opened: [val, ver] of its messages, or null
+function liteBoxes(ws, id) {
+  const s = sess(id), mv = msgsVer(id), known = new Set();
+  ws._known.set(id, known);
+  if (!s || !isObj(s.messages) || !mv) return null;
+  const val = {}, ver = {};
+  for (const [k, b] of Object.entries(s.messages)) if (liteKeep(b) && mv[1][k] != null) { val[k] = b; ver[k] = mv[1][k]; known.add(k); }
+  return known.size ? [val, [mv[0], ver]] : null;
+}
+function liteDoc(ws) {
+  const [val, ver] = doc;
+  if (!isObj(val.sessions) || !Array.isArray(ver[1].sessions)) return doc;
+  const sv = { ...val.sessions }, svr = { ...ver[1].sessions[1] };   // (key order kept: it's the tiles' stacking order)
+  for (const [id, s] of Object.entries(val.sessions)) {
+    const v = svr[id];
+    if (ws._open.has(id) || !isObj(s) || !Array.isArray(v) || !("messages" in s)) continue;
+    const { messages, ...rest } = s, { messages: _, ...restVer } = v[1];
+    const kept = liteBoxes(ws, id);
+    sv[id] = kept ? { ...rest, messages: kept[0] } : rest;
+    svr[id] = [v[0], kept ? { ...restVer, messages: kept[1] } : restVer];
+  }
+  return [{ ...val, sessions: sv }, [ver[0], { ...ver[1], sessions: [ver[1].sessions[0], svr] }]];
+}
+// one delta as a lite socket should see it (null = nothing in it for that socket)
+function liteDelta(ws, delta, was) {
+  const [val, ver] = delta;
+  if (!isObj(val) || !isObj(val.sessions) || !Array.isArray(ver) || !Array.isArray(ver[1].sessions)) return delta;
+  let sv = null, svr = null;
+  for (const id of Object.keys(val.sessions)) {
+    const s = val.sessions[id], v = ver[1].sessions[1][id];
+    if (s == null) { ws._open.delete(id); ws._known.delete(id); continue; }   // deleted: a new plane under the same id starts unopened
+    if (ws._open.has(id) || !isObj(s) || !isObj(s.messages) || !Array.isArray(v) || !Array.isArray(v[1].messages)) continue;
+    const cur = (sess(id) || {}).messages || {}, mv = msgsVer(id), dv = v[1].messages;
+    let known = ws._known.get(id);
+    if (!known) ws._known.set(id, (known = new Set()));
+    const mval = {}, mver = {};
+    for (const k of Object.keys(dv[1])) {
+      const b = cur[k];
+      if (b == null) { if (known.delete(k)) { mval[k] = null; mver[k] = dv[1][k]; } continue; }   // a deleted box
+      if (!(known.has(k) || liteKeep(b)) || !mv || mv[1][k] == null) continue;
+      known.add(k); mval[k] = b; mver[k] = mv[1][k];   // the whole box at its current version (the doc already holds this delta)
+    }
+    const { messages, ...rest } = s, { messages: _, ...restVer } = v[1];
+    const keep = Object.keys(mver).length;
+    if (!sv) { sv = { ...val.sessions }; svr = { ...ver[1].sessions[1] }; }
+    if (!keep && !Object.keys(rest).length && was[id] === v[0]) { delete sv[id]; delete svr[id]; continue; }   // only boxes it doesn't hold changed
+    sv[id] = keep ? { ...rest, messages: mval } : rest;
+    svr[id] = [v[0], keep ? { ...restVer, messages: [dv[0], mver] } : restVer];
+  }
+  if (!sv) return delta;
+  if (!Object.keys(sv).length && Object.keys(val).length === 1) return null;
+  return [{ ...val, sessions: sv }, [ver[0], { ...ver[1], sessions: [ver[1].sessions[0], svr] }]];
+}
+function fanDelta(delta, was) {
+  let full = null;
+  const fullMsg = () => full || (full = JSON.stringify({ type: "delta", delta }));
+  for (const ws of clients) {
+    if (ws.readyState !== 1) continue;
+    let s = null;
+    if (!ws._lite) s = fullMsg();
+    else { const d = liteDelta(ws, delta, was || {}); if (!d) continue; s = d === delta ? fullMsg() : JSON.stringify({ type: "delta", delta: d }); }
+    try { ws.send(s); } catch (_) {}
+  }
+}
+// a lite socket opens planes: each one's whole messages subtree, versioned along the doc's own path
+function liteOpen(ws, ids) {
+  for (const id of ids) {
+    if (typeof id !== "string" || !sess(id)) continue;
+    if (ws._open.has(id)) { try { ws.send(JSON.stringify({ type: "opened", id, delta: null })); } catch (_) {} continue; }
+    ws._open.add(id); ws._known.delete(id);
+    const s = sess(id), sv = sessVer(id), mv = msgsVer(id);
+    const delta = mv && Array.isArray(sv) && isObj(s.messages) ? [{ sessions: { [id]: { messages: s.messages } } },
+      [doc[1][0], { sessions: [doc[1][1].sessions[0], { [id]: [sv[0], { messages: mv }] }] }]] : null;
+    try { ws.send(JSON.stringify({ type: "opened", id, delta })); } catch (_) {}
+  }
 }
 
 // ---------- helpers ----------
@@ -1156,6 +1245,11 @@ const handler = (req, res) => {
   }
   if (req.method === "GET" && url.pathname === "/doc") {
     if (!okPass(url.searchParams.get("pass"))) return json(res, 403, { ok: false });
+    // ?lite=1 leaves out every plane's messages except ?open=<id>[,<id>…] (and the boxes a lite page keeps)
+    if (url.searchParams.get("lite")) {
+      const fake = { _open: new Set(String(url.searchParams.get("open") || "").split(",").filter((id) => id && sess(id))), _known: new Map() };
+      return json(res, 200, { ok: true, doc: liteDoc(fake), lite: true });
+    }
     return json(res, 200, { ok: true, doc });
   }
   if (req.method === "POST") {
@@ -1305,6 +1399,7 @@ wss.on("connection", (ws, req) => {
         setTimeout(() => kickQueues(m.host), 1000); // parked queues on this airfield can fly again
       } else if (m.role === "browser" && (ws._who = authAs(m.pass, ip, (ws._ao = { seen: true, claim: true, name: m.name })))) {
         authed = true; ws._role = "browser";
+        if (m.lite) { ws._lite = true; ws._open = new Set(); ws._known = new Map(); }
         if (ws._who.startsWith("device:")) ws._dev = ws._who.slice(7);
         if (ws._ao.newKey) { try { ws.send(JSON.stringify({ type: "rekey", key: ws._ao.newKey })); } catch (_) {} }
         clients.add(ws);
@@ -1315,7 +1410,10 @@ wss.on("connection", (ws, req) => {
       }
       clearTimeout(authTimer);
       log(`+ ${ws._role}${ws._host ? ":" + ws._host : ""} peer=${peerId} (${clients.size} clients)`);
-      try { ws.send(JSON.stringify({ type: "doc", doc })); } catch (_) {}
+      if (ws._lite) {
+        for (const id of Array.isArray(m.open) ? m.open.slice(0, 20) : []) if (typeof id === "string" && sess(id)) ws._open.add(id);
+        try { ws.send(JSON.stringify({ type: "doc", doc: liteDoc(ws), lite: true, open: [...ws._open] })); } catch (_) {}
+      } else { try { ws.send(JSON.stringify({ type: "doc", doc })); } catch (_) {} }
       if (ws._role === "browser") pushMem(ws);
       return;
     }
@@ -1329,6 +1427,7 @@ wss.on("connection", (ws, req) => {
       emberSync();
       return;
     }
+    if (m.type === "open" && ws._lite && Array.isArray(m.ids)) { liteOpen(ws, m.ids.slice(0, 20)); return; }
     if (m.type === "usage-probe" && ws._role === "browser") { // header ↻: probe now (at most once per 90 s)
       if (Date.now() - lastUsageFetch >= 90_000) fetchUsage(true); // throttled = no-op; the UI's spinner times out
       return;
