@@ -1056,7 +1056,7 @@ const modelOpts = (cur) => (MODELS.includes(cur) ? MODELS : [...MODELS, cur])
   .map(m => `<option value="${esc(m)}"${m === cur ? " selected" : ""}>${esc(m.replace("claude-",""))}</option>`).join("");
 
 // ---------- sync (WS to the tower) ----------
-function send(obj){ if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify(obj)); } catch (_) {} } }
+function send(obj){ if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify(obj)); return true; } catch (_) {} } return false; }   // false = not connected: nothing was sent
 function patch(p){
   shelf_merge(doc, p);
   render();
@@ -3605,8 +3605,8 @@ window.addEventListener("resize", () => { if (term && termFit) { try { termFit.f
 function trimReq(id, op, extra){
   return new Promise((resolve) => {
     const reqId = Math.random().toString(36).slice(2, 10);
+    if (!send(Object.assign({ type: "ctxtrim", reqId, session: id, op }, extra || {}))) return resolve({ ok: false, error: "not connected to the tower yet — try again in a moment" });
     fsReqs.set(reqId, resolve);
-    send(Object.assign({ type: "ctxtrim", reqId, session: id, op }, extra || {}));
     setTimeout(() => { if (fsReqs.has(reqId)) { fsReqs.delete(reqId); resolve({ ok: false, error: "no answer (timeout)" }); } }, 65000);
   });
 }
@@ -3805,8 +3805,9 @@ function fmtSize(n){ if (n == null) return ""; if (n >= 1e6) return (n/1e6).toFi
 function fsRaw(op, rel, extra){
   return new Promise((resolve) => {
     const reqId = Math.random().toString(36).slice(2, 10);
+    // not connected (e.g. still loading after a reload): say so now instead of a silent 25 s timeout
+    if (!send(Object.assign({ type: "fs", reqId, session: view, op, rel }, extra || {}))) return resolve({ ok: false, error: "not connected to the tower yet — try again in a moment" });
     fsReqs.set(reqId, resolve);
-    send(Object.assign({ type: "fs", reqId, session: view, op, rel }, extra || {}));
     setTimeout(() => { if (fsReqs.has(reqId)) { fsReqs.delete(reqId); resolve({ ok: false, error: "timeout" }); } }, 25000);
   });
 }
