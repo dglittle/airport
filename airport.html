@@ -437,6 +437,11 @@
   }
   .sheet .btns button.go{ background:linear-gradient(180deg,#3a2c12,#22190a); border-color:var(--accent); color:var(--ink); flex:2; }
   .sheet .btns button.danger{ border-color:var(--bad); color:var(--bad); }
+  .sheet button.quick{
+    display:block; width:100%; border-radius:8px; padding:11px 10px; cursor:pointer; font:600 14px -apple-system,sans-serif;
+    background:linear-gradient(180deg,#3a2c12,#22190a); border:1px solid var(--accent); color:var(--ink); -webkit-tap-highlight-color:transparent;
+  }
+  .sheet button.quick small{ display:block; margin-top:3px; font:400 10px ui-monospace,Menlo,monospace; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .sheet .hint{ color:var(--dim); font-size:10px; font-family:ui-monospace,Menlo,monospace; margin-top:8px; min-height:12px; }
   .sheet .hostrow{ display:flex; align-items:center; gap:8px; margin:6px 0; font-size:13px; }
   .sheet .hostrow span{ flex:1; overflow:hidden; text-overflow:ellipsis; }
@@ -1778,8 +1783,11 @@ function hostOptions(sel){
 $("addplane").addEventListener("click", (e) => {
   e.stopPropagation();
   const hh = hosts();
+  const q = quickSpec();
+  const qline = q ? [(q.head.model || MODELS[0]).replace("claude-", ""), q.host || "no airfield online", q.head.cwd || "its own folder"].join(" · ") : "";
   sheet(`
     <h3>new session</h3>
+    ${q ? `<button class="quick" id="f-quick" title="rolls out a plane with the settings and system prompt from the tower's quick-plane file">${esc(q.head.button || "⚡ quick plane")}<small>${esc(qline)} · name optional</small></button>` : ""}
     <label>name</label><input id="f-name" placeholder="e.g. lead-audit" autocomplete="off">
     <label>airfield (machine)</label><select id="f-host">${hostOptions(Object.keys(hh).find(hostUp) || "")}</select>
     <label>cwd (working directory)</label><input id="f-cwd" placeholder="" autocomplete="off">
@@ -1795,6 +1803,13 @@ $("addplane").addEventListener("click", (e) => {
     };
     cwdHint();
     ov.querySelector("#f-host").addEventListener("change", cwdHint);
+    if (ov.querySelector("#f-quick")) ov.querySelector("#f-quick").addEventListener("click", () => {
+      let id;
+      try { id = rollQuick(ov.querySelector("#f-name").value.trim()); }
+      catch (e) { ov.querySelector("#f-err").textContent = e.message; return; }
+      ov.remove();
+      openSession(id);
+    });
     ov.querySelector("#f-ember").addEventListener("click", () => {
       const err = (t) => { ov.querySelector("#f-err").textContent = t; };
       if (!((doc[0] && doc[0].towerFeatures) || {}).ember) return err("this tower doesn't know embers yet — it needs a restart");
@@ -2721,15 +2736,75 @@ function delBoxes(keys){
 // Placeholders: {id} {owner} {cwd} {model} {host} {tower} {claudemd} {memory} {skills}
 const BRIEF_TEMPLATE = "✈ AIRPORT BRIEFING: how this session is driven (context, not a task)\n\nYou are plane \"{id}\" in airport, {owner}'s Claude-session manager (github.com/dglittle/airport).\nSetup: cwd {cwd} · model {model} · machine \"{host}\" · CLAUDE.md {claudemd} · auto-memory {memory} · skills {skills}. {owner} can change any of it from the UI.\n\n## Your turns\n- Each turn is one `claude -p --resume` run, started from the tower ({tower}) by a daemon on \"{host}\". There's no time limit, but {owner} can interrupt (◼) at any time, so save progress to files as you go.\n- When your reply ends, your turn is over. Plain background jobs (`&`) may die with it; anything that must keep going should be an ember.\n- Several stacked user boxes are one message; read them in order. A message that starts `🔥 ember \"…\" says:` comes from one of your embers, and `⏰ wake` comes from a timer. Neither is {owner} typing.\n- The conversation is mirrored as editable boxes. If {owner} edits or deletes past boxes, or moves you to another machine, your next turn runs on a transcript rebuilt from the visible text only, with thinking and tool output gone. Don't rely on details that live only in old tool output; put anything that matters in a file.\n- {owner} is often on a phone and may be dictating (expect speech-to-text slips). Keep replies short and skimmable, lead with the answer, and put anything big in a file in your cwd. The UI has a file browser there; .md and .html files render.\n- A reply that is a complete HTML document renders live (sandboxed).\n\n## Talking to the tower\n`T=\"node ~/airport/tarmac.js\"`. It reads the pass and URL from ~/.airport/.env.\n- `$T ls`: every plane and ember. `$T show <id> [n]`: a plane's last boxes.\n- `$T queue <id> <text>`: message a plane (queued if it's flying). `$T say` only works if it's idle.\n- `$T new <id> --title T --emoji E [--cwd D] [--model M] --text \"first message\"`: start a fresh plane for a side task.\n- Forking (a copy of yourself or another plane) is HTTP for now: POST {tower}/update `{pass, patch:{sessions:{\"<new-id>\": spec}}}`. The spec copies the source's params and messages, plus `state:\"ready\"`, x/y, `claudeSessionId`, `sidHost`, `dirty:false` and `forkNext:true`. That branches the real transcript. Use `dirty:true` instead for a cheaper, text-only copy.\n- Only make planes or embers when {owner} asked for it or the task clearly needs it. Name them so it's obvious what they are.\n\n## Embers: work that outlives a turn\nAn ember is long-running work with a URL: a dashboard at `/`, a live `/state` stream, and `POST /control` to stop, pause, resume or close (contract: github.com/dglittle/ember). On the tarmac it's a tile. Its `tell` messages come back to its owner plane as new turns.\n\n**Use an ember instead of doing the work in your turn when:**\n- it will take longer than a few minutes, or longer than you'd want {owner} staring at a spinner;\n- it fans out (many Claude sessions, many files, many API calls);\n- it's mostly waiting (on CI, a deploy, a backlog, a timer).\nOtherwise, just do the work in your turn.\n\n**The loop:** write the ember → start it as its own process → put its tile on the tarmac, owned by you → reply with one line and the link, then end your turn → its `tell` wakes you → report back → remove the tile.\n\n**Making one** (contract and example: github.com/dglittle/ember)\n- Copy `example.js`, `example.html` and `shelf.js` into a directory of your own (not into the ember checkout). Replace `tick()` with the real work. Keep `beat` fresh, make `stop` kill your child processes, and call `tell(text)` when the work finishes or needs {owner}.\n- Pick a free port (`ss -ltn`) and set `EMBER_PORT`. Set `EMBER_KEY` to a random key, and `EMBER_OWNER_PLANE={id}` plus `EMBER_OWNER_TOWER={tower}`.\n- Start it detached, so it outlives your turn: `setsid nohup node my-ember.js >> ember.log 2>&1 < /dev/null &`. Check that it answers: `node ~/ember/ember.js get <url>`.\n- Put it on the tarmac: `$T ember <tile-id> 'https://<host>:<port>/#k=<key>' --owner {id}`. The URL must be https and reachable by the tower. Steer it with `$T ember <tile-id> stop|pause|resume`. `$T set <tile-id> frame=true` makes the tile show its live page (an ember can draw a compact view when its window is ≤ ~420 px).\n- **Clean up.** Once you've reported the result, remove the tile: POST {tower}/update `{pass, patch:{sessions:{\"<tile-id>\": null}}}`. That sends the ember `close`: it stops if it's still running, then exits. Nothing else reaps embers, so an ember with no tile runs until someone kills it.\n- If it has to survive crashes or reboots, save progress to disk and skip finished steps on restart. Keep it alive with cron plus flock, and don't restart it once it has been closed.\n";
 const BRIEF_END = "If this briefing arrives alongside other messages, just act on those; there's no need to comment on the briefing.";
-function briefingText(id, s){
+function briefFill(t, id, s){
   const onoff = (v) => v ? "ON" : "OFF";
   const owner = String((doc[0] && doc[0].owner) || "").trim();   // AIRPORT_OWNER on the tower
   const vals = { id, owner: owner || "the user", cwd: s.cwd || "?", model: s.model || "claude-fable-5", host: s.host || "?",
     tower: BASE || "the tower", claudemd: onoff(!!s.useClaudeMd), memory: onoff(s.useMemory !== false), skills: onoff(s.useSkills !== false) };
-  const fill = (t) => t.replace(/\{(\w+)\}/g, (m, k) => k in vals ? vals[k] : m)
+  return t.replace(/\{(\w+)\}/g, (m, k) => k in vals ? vals[k] : m)
     .replace(/(^|\n- |\. )the user/g, (m, p) => p + "The user");   // sentence starts, when no AIRPORT_OWNER
+}
+function briefingText(id, s){
   const local = String((doc[0] && doc[0].briefLocal) || "").trim();
-  return fill(BRIEF_TEMPLATE.trim() + (local ? "\n\n" + local : "") + "\n\n" + BRIEF_END);
+  return briefFill(BRIEF_TEMPLATE.trim() + (local ? "\n\n" + local : "") + "\n\n" + BRIEF_END, id, s);
+}
+
+// ---------- ⚡ the quick plane: one tap in the ＋ sheet, everything else comes from a file ----------
+// The tower publishes one file (AIRPORT_QUICK, default ~/.airport/quick.md) as doc.quick. Its shape: "key: value"
+// lines between two --- lines ("#" lines are comments), then the system prompt. Keys, all optional:
+//   button (the button's words) · title · emoji · model · hosts (comma list: the first one online gets the plane) ·
+//   cwd · claudemd / memory / skills (on|off, default off) · system (replace|append, default replace)
+// The prompt takes the briefing's placeholders ({id} {owner} {cwd} {model} {host} {tower} {claudemd} {memory}
+// {skills}) plus {title} and {brief}: the 🧭 airport briefing itself. The tower's own brief.md notes describe the tower's
+// machine, so {brief} carries them only for a plane that lands there.
+function quickSpec(){
+  const raw = String((doc[0] && doc[0].quick) || "");
+  if (!raw.trim()) return null;
+  const m = /^\s*---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/.exec(raw);
+  const head = {};
+  if (m) for (const line of m[1].split(/\r?\n/)) {
+    const kv = /^\s*([A-Za-z]\w*)\s*:\s*(.*?)\s*$/.exec(line);
+    if (kv) head[kv[1].toLowerCase()] = kv[2];
+  }
+  const want = String(head.hosts || head.host || "").split(/[,\s]+/).filter(Boolean);
+  return { head, body: (m ? m[2] : raw).trim(), want,
+    host: (want.length ? want : Object.keys(hosts()).sort()).find(hostUp) || null };
+}
+// → the new plane's id, or throws an Error whose message says why not
+function rollQuick(name){
+  const q = quickSpec();
+  if (!q) throw new Error("the tower has no quick-plane file");
+  const h = q.head, on = (v) => /^(on|true|yes|1)$/i.test(String(v || ""));
+  if (!q.host) throw new Error("no airfield online" + (q.want.length ? " (wanted: " + q.want.join(", ") + ")" : ""));
+  let id, title;
+  if (name) {
+    id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+    if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(id)) throw new Error("name needs letters/numbers");
+    if (sessions()[id]) throw new Error("taken");
+    title = name;
+  } else {   // no name typed: a dated id, and a title the plane (or you) can replace later
+    const d = new Date(), p2 = (n) => String(n).padStart(2, "0");
+    const base = `q-${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`;
+    id = base; for (let n = 2; sessions()[id]; n++) id = base + "-" + n;
+    title = h.title || "new plane";
+  }
+  const hi = hosts()[q.host] || {};
+  const s = {
+    title, emoji: h.emoji || PLANES[Math.floor(Math.random() * PLANES.length)],
+    host: q.host, cwd: h.cwd || ((hi.sessRoot || "~/airport-sessions") + "/" + id), model: h.model || MODELS[0],
+    useClaudeMd: on(h.claudemd), useMemory: on(h.memory), useSkills: on(h.skills),
+    x: Math.random()*0.7 + 0.15, y: Math.random()*0.6 + 0.15,
+    createdAt: Date.now(), state: "ready", messages: {}, quick: true,
+  };
+  if (q.body) {
+    const local = String((doc[0] && doc[0].briefLocal) || "").trim();
+    const towerHost = doc[0] && doc[0].towerHost;
+    const brief = BRIEF_TEMPLATE.trim() + (local && (!towerHost || towerHost === q.host) ? "\n\n" + local : "");
+    s.systemPrompt = briefFill(q.body.split("{brief}").join(brief), id, s).split("{title}").join(title);
+    s.systemMode = h.system === "append" ? "append" : "replace";
+  }
+  patch({ sessions: { [id]: s } });
+  return id;
 }
 
 $("brief").addEventListener("click", () => {

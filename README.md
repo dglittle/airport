@@ -184,6 +184,40 @@ lists and scratch pads that should live where the work lives.
   each cwd. It's a pending box: stack your actual ask on top, then ⚡. With
   `AIRPORT_OWNER` set on the tower, it names you ("Greta may edit past
   boxes…"); unset, it says "the user".
+- **⚡ quick plane** (top of the ＋ sheet, shown when the tower has a quick-plane
+  file). One tap rolls out a plane and opens it: no name, machine, folder or
+  model to pick. Everything comes from one file on the tower (`AIRPORT_QUICK`,
+  default `~/.airport/quick.md`), re-read within ~5 s of a save:
+
+  ```
+  ---
+  # comment lines start with #
+  button: ⚡ quick plane
+  title: new plane
+  model: claude-fable-5-2
+  hosts: laptop, vm
+  cwd: ~/notes
+  claudemd: off
+  memory: off
+  skills: off
+  system: replace
+  ---
+  The system prompt. Plane "{id}" on "{host}", started in {cwd}.
+
+  {brief}
+  ```
+
+  Every key is optional. `hosts` is a list: the first airfield that's online
+  gets the plane (none listed = any online one). Without `cwd` the plane gets
+  its own folder under the airfield's session root. The three context switches
+  default to off here, and `system` is `replace` (the text IS the system
+  prompt) or `append`. The prompt takes the briefing's placeholders (`{id}
+  {owner} {cwd} {model} {host} {tower} {claudemd} {memory} {skills}`) plus
+  `{title}` and `{brief}`, the 🧭 briefing itself; the tower's `brief.md` notes
+  ride along only when the plane lands on the tower's own machine. A typed name
+  becomes the plane's id and title; with none, the id is `q-<MMDD>-<HHMM>` and
+  the title comes from the file. The prompt is fixed when the plane is rolled
+  out, so later edits to the file reach new planes only.
 - **📎 attach / paste / drop** a file or image into the composer: it's saved
   into the session's cwd and referenced in your message.
 - **Per-turn cost.** Every landed turn pins its stats on its last ai box:
@@ -395,6 +429,7 @@ Env vars, or `KEY=VALUE` lines in `~/.airport/.env` (env wins):
 | `OPENAI_API_KEY` | tower | *(unset)* | enables 🎙 dictation (and `POST /whisper`) |
 | *(file)* `~/.airport/serve.key` | tower | *(made on first start)* | the secret in plane-file URLs, `GET /p/<key>/<plane>/<path>`: an .html a plane writes is served with its images/CSS/links working (the file viewer uses it; ↗ opens it full screen). Read through the plane's ground crew with the explorer's cwd checks; every response is CSP-sandboxed. Delete the file + restart the tower to revoke all links |
 | *(file)* `~/.airport/brief.md` | tower | *(absent)* | this machine's own notes for the 🧭 briefing (ports in use, memory etiquette, local tools); appended to the generic brief, re-read on change |
+| `AIRPORT_QUICK` | tower | `~/.airport/quick.md` | the ⚡ quick plane's file: its settings and system prompt (see *A session's life*); absent = no quick button; re-read on change |
 | `AIRPORT_DICTATE_MERGE_MODEL` | tower | `gpt-5.4-nano` | the model that merges the engines' versions of each dictated chunk |
 | `AIRPORT_TRANSCRIBE_MODEL` | tower | `gpt-4o-mini-transcribe` | the model behind `POST /whisper` (one-shot transcription). The tarmac's vocabulary (owner + plane ids + titles) rides along as its prompt; on a refusal it retries on `whisper-1` |
 | `AIRPORT_OWNER` | tower | *(unset)* | your name, for the 🧭 briefing ("the user" if unset) |

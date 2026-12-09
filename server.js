@@ -793,6 +793,14 @@ const BRIEF_LOCAL = path.join(STATE_DIR, "brief.md");
 const loadBriefLocal = () => { let t = null; try { t = fs.readFileSync(BRIEF_LOCAL, "utf8").trim() || null; } catch (_) {} apply({ briefLocal: t }); };
 loadBriefLocal();
 fs.watchFile(BRIEF_LOCAL, { interval: 5000 }, loadBriefLocal);
+apply({ towerHost: process.env.AIRPORT_HOST_NAME || os.hostname().split(".")[0] }); // brief.md is about THIS machine
+// ⚡ the quick plane (the ＋ sheet's one-tap plane): one file holds its settings and its system prompt (README
+// "Quick planes"). AIRPORT_QUICK names it (default <state>/quick.md); it's published as doc.quick and re-read
+// whenever it changes. Absent or empty = no quick button.
+const QUICK_FILE = (process.env.AIRPORT_QUICK || path.join(STATE_DIR, "quick.md")).replace(/^~(?=\/|$)/, os.homedir());
+const loadQuick = () => { let t = null; try { t = fs.readFileSync(QUICK_FILE, "utf8").trim() || null; } catch (_) {} apply({ quick: t }); };
+loadQuick();
+fs.watchFile(QUICK_FILE, { interval: 5000 }, loadQuick);
 fs.watchFile(HTML, { interval: 2000 }, () => {
   const v = hashHtml();
   if (v && v !== HTML_VER) { HTML_VER = v; apply({ pageVersion: v }); }
