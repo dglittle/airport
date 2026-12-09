@@ -218,6 +218,16 @@ lists and scratch pads that should live where the work lives.
   becomes the plane's id and title; with none, the id is `q-<MMDD>-<HHMM>` and
   the title comes from the file. The prompt is fixed when the plane is rolled
   out, so later edits to the file reach new planes only.
+
+  `{recent}` gives a fresh plane a little shared history: the last prompts
+  across **every** plane, newest first, one line each (when, which plane, the
+  prompt, and the first line of the reply). The tower keeps that list
+  (`doc.recent`, the last 20) from the planes' own boxes, so nothing has to
+  write it: ⏰ timer wakes, ⛽ pump messages, 🧭 briefings and 🔥 ember tells
+  don't count, a turn still flying shows no reply yet, and a prompt outlives
+  its plane being removed. `recent: N` in the header sets how many lines
+  `{recent}` lists (default 8, 0 = none). From a shell:
+  `node tarmac.js recent [n]`.
 - **📎 attach / paste / drop** a file or image into the composer: it's saved
   into the session's cwd and referenced in your message.
 - **Per-turn cost.** Every landed turn pins its stats on its last ai box:
@@ -246,7 +256,7 @@ lists and scratch pads that should live where the work lives.
   fires one now.
   Setting the timer (or changing its interval, or switching it back on) starts
   its clock: the first wake comes one interval later, never immediately.
-- **tarmac.js** is a plain CLI over the tower (`ls`, `show`, `say`, `queue`,
+- **tarmac.js** is a plain CLI over the tower (`ls`, `show`, `recent`, `say`, `queue`,
   `wake`, `new`, `set`, `usage`, `ember`), e.g. for a plane that oversees other planes.
 
 ## 🔥 Ember tiles: work longer than a turn

@@ -2753,10 +2753,19 @@ function briefingText(id, s){
 // The tower publishes one file (AIRPORT_QUICK, default ~/.airport/quick.md) as doc.quick. Its shape: "key: value"
 // lines between two --- lines ("#" lines are comments), then the system prompt. Keys, all optional:
 //   button (the button's words) · title · emoji · model · hosts (comma list: the first one online gets the plane) ·
-//   cwd · claudemd / memory / skills (on|off, default off) · system (replace|append, default replace)
+//   cwd · claudemd / memory / skills (on|off, default off) · system (replace|append, default replace) ·
+//   recent (how many earlier prompts {recent} lists, default 8)
 // The prompt takes the briefing's placeholders ({id} {owner} {cwd} {model} {host} {tower} {claudemd} {memory}
 // {skills}) plus {title} and {brief}: the 🧭 airport briefing itself. The tower's own brief.md notes describe the tower's
-// machine, so {brief} carries them only for a plane that lands there.
+// machine, so {brief} carries them only for a plane that lands there. {recent} = the last prompts across every plane
+// (doc.recent, kept by the tower), one line each, newest first; the header's `recent: N` says how many (default 8).
+function recentText(n){
+  const list = (Array.isArray(doc[0] && doc[0].recent) ? doc[0].recent : []).slice(0, Math.max(0, n));
+  if (!list.length) return "(no earlier prompts)";
+  const when = (t) => new Date(t).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+  return list.map((e) => `- ${when(e.ts)} · plane "${e.title || e.id}" (${e.id}${e.gone ? ", since removed" : ""}) · prompt: ${e.text}` +
+    ` · reply: ${e.reply || "(none yet)"}`).join("\n");
+}
 function quickSpec(){
   const raw = String((doc[0] && doc[0].quick) || "");
   if (!raw.trim()) return null;
@@ -2800,7 +2809,9 @@ function rollQuick(name){
     const local = String((doc[0] && doc[0].briefLocal) || "").trim();
     const towerHost = doc[0] && doc[0].towerHost;
     const brief = BRIEF_TEMPLATE.trim() + (local && (!towerHost || towerHost === q.host) ? "\n\n" + local : "");
-    s.systemPrompt = briefFill(q.body.split("{brief}").join(brief), id, s).split("{title}").join(title);
+    const nRecent = h.recent == null || h.recent === "" ? 8 : Number(h.recent) || 0;
+    s.systemPrompt = briefFill(q.body.split("{brief}").join(brief), id, s).split("{title}").join(title)
+      .split("{recent}").join(recentText(nRecent));   // last: its text is other planes' words, not a template
     s.systemMode = h.system === "append" ? "append" : "replace";
   }
   patch({ sessions: { [id]: s } });

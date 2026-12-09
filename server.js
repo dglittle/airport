@@ -304,6 +304,7 @@ function addBox(id, role, text, extra) {
   const d = Number(s.indent) || 0;             // detour depth: every new box —
   if (d && box.depth == null) box.depth = d;   // user, ai, tool — rides at the session's current level
   apply({ sessions: { [id]: { messages: { [key]: box } } } });
+  if (role === "user") recentSoon();
   return key;
 }
 function hostSocket(hostName) {
@@ -419,6 +420,7 @@ function routeRun(id, text, fail) {
   // (a box queued/stowed mid-flight was never seen by the run and must survive)
   apply({ sessions: { [id]: { running: true, state: "processing", startedAt: Date.now(), lastError: null, lastToken,
     runBoxKeys: promptBoxes.map((b) => b.key), queueWait: null } } });
+  recentSoon();   // (a turn of boxes typed earlier adds no box of its own)
   setTimeout(() => pushMem(), 3000); // the new claude process shows up on the meter
   try {
     host.send(JSON.stringify({ type: "run", session: id, prompt, history, cap,
@@ -434,6 +436,41 @@ function routeRun(id, text, fail) {
   }
   return true;
 }
+
+// ---------- 🕘 recent prompts: what was asked lately, across every plane ----------
+// doc.recent = the last RECENT_MAX prompts, newest first: [{id, title, ts, text, reply, gone?}]. A prompt is a run of
+// user boxes next to each other (as one turn carries them); `reply` is the first line of the last ai box that
+// follows it (null while its turn flies). Not prompts: ⏰ timer wakes, ⛽ pump messages, 🧭 briefings, 🔥 ember
+// tells. It is rebuilt from the planes' boxes whenever a user box is added or a turn starts or lands; a prompt whose plane was removed
+// since stays on the list (gone: true) until newer ones push it off. A ⚡ quick plane's file gets it as {recent}.
+const RECENT_MAX = 20, RECENT_TEXT = 300, RECENT_REPLY = 240;
+const clip = (t, n) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+function recentOf(id, s) {
+  const out = []; let cur = null, prev = null;
+  for (const b of orderedBoxes(s)) {
+    if (b.role === "user") {
+      const auto = b.pump || b.brief || /^🔥 ember /.test(b.text || "") ||
+        (prev && prev.role === "tool" && prev.sys && /^⏰ timer wake/.test(prev.text || ""));
+      if (auto) cur = null;
+      else if (cur && prev && prev.role === "user") cur.text += "\n" + (b.text || "");
+      else out.push(cur = { id, title: s.title || id, ts: b.ts || 0, text: b.text || "", reply: null });
+    } else if (b.role === "ai" && cur) cur.reply = (String(b.text || "").split("\n").find((l) => l.trim()) || "").trim() || null;
+    prev = b;
+  }
+  if (s.running && cur) cur.reply = null;   // mid-flight ai boxes are progress notes, not the answer
+  return out.slice(-RECENT_MAX);
+}
+function buildRecent() {
+  const all = [], ss = doc[0].sessions || {};
+  for (const [id, s] of Object.entries(ss)) if (isObj(s) && !s.kind && isObj(s.messages)) all.push(...recentOf(id, s));
+  for (const e of Array.isArray(doc[0].recent) ? doc[0].recent : []) if (isObj(e) && !isObj(ss[e.id])) all.push({ ...e, gone: true });
+  const list = all.sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, RECENT_MAX)
+    .map((e) => ({ ...e, text: clip(e.text, RECENT_TEXT), reply: e.reply ? clip(e.reply, RECENT_REPLY) : null }));
+  if (JSON.stringify(list) !== JSON.stringify(doc[0].recent || null)) apply({ recent: list });
+}
+let recentTimer = null;
+function recentSoon() { if (!recentTimer) recentTimer = setTimeout(() => { recentTimer = null; try { buildRecent(); } catch (e) { log("recent: " + e.message); } }, 1000); }
+setTimeout(recentSoon, 0);
 
 // capability flags the page checks before using newer messages (a hot-reloaded page
 // can meet an older tower until the restart)
@@ -1548,6 +1585,7 @@ wss.on("connection", (ws, req) => {
       patch.queueWait = queuedLeft && m.failed ? "held — the last turn " + (s.stopping ? "was stopped" : "failed") + "; ⚡ sends the queue" : null;
       patch.stopping = null;
       apply({ sessions: { [m.session]: patch } });
+      recentSoon();
       if (queuedLeft && !m.failed) setImmediate(() => autoRun(m.session));
       setImmediate(() => kickQueues(s.host)); // a slot freed on this airfield
       fetchUsage(false); // refresh the allowance gauge after a turn (throttled)

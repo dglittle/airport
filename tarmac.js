@@ -12,6 +12,7 @@
 //                                                   create a plane (and fly it if --text)
 //   node ~/airport/tarmac.js set <id> key=value …   patch plane params (numbers/true/false/null parsed)
 //   node ~/airport/tarmac.js usage                  5h / 7d use per account
+//   node ~/airport/tarmac.js recent [n]             the last n prompts across every plane, with the first line of each reply
 //   node ~/airport/tarmac.js queue <id> <text…>     ⏭ queue a message if it's flying, else fly it now
 //   node ~/airport/tarmac.js ember <tile> <url> [--owner PLANE] [--title T] [--emoji E]
 //                                                   put an ember (github.com/dglittle/ember) on the tarmac;
@@ -84,6 +85,10 @@ const PUBLIC = conf("AIRPORT_PUBLIC_URL", "") || conf("AIRPORT_SERVER", "").repl
       console.log(`    cwd ${s.cwd || "?"}`);
       if (lastAi) console.log(`    last: ${one(lastAi.text, 220)}`);
     }
+  } else if (cmd === "recent") {
+    const d = await getDoc("-");
+    for (const e of (d.recent || []).slice(0, Number(id) || 8))
+      console.log(`${new Date(e.ts).toISOString().slice(0, 16).replace("T", " ")}Z · ${e.id}${e.gone ? " (removed)" : ""} · "${e.title || e.id}"\n    prompt: ${e.text}\n    reply:  ${e.reply || "(none yet)"}`);
   } else if (cmd === "show") {
     const s = (await getDoc(id)).sessions[id]; if (!s) throw new Error("no plane " + id);
     const n = Number(rest[0]) || 6;
