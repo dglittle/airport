@@ -1049,7 +1049,11 @@ const PLANES = ["🛩","✈️","🛫","🛬","🚁","🛸","🚀","🎈"];
 function iconUrl(id, s){ return s && s.iconV ? BASE + "/icon/" + encodeURIComponent(id) + ".png?v=" + s.iconV : null; }
 function iconImg(id, s, cls){ const u = iconUrl(id, s); return u ? `<img class="${cls}" src="${esc(u)}" alt="" draggable="false" onerror="this.remove()">` : ""; }
 function emojiFor(id, s){ if (s.emoji) return s.emoji; let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PLANES[h % PLANES.length]; }
-const MODELS = ["claude-fable-5-2","claude-fable-5-1","claude-opus-5-5","claude-sonnet-5-5","claude-haiku-5-5"];
+const MODELS = ["claude-fable-5-2","claude-fable-5-1","claude-opus-5-5","claude-sonnet-5-5","claude-haiku-5-5","gpt-6-astra","gpt-5.6-sol"];
+// gpt-* models fly on the codex CLI (OpenAI, the airfield's ChatGPT login) instead of claude
+const isGpt = (m) => /^gpt-/.test(String(m || ""));
+const GPT_NAMES = { "gpt-6-astra": "🪐 astra (gpt-6)", "gpt-5.6-sol": "☀ sol (gpt-5.6)" };
+const modelLabel = (m) => GPT_NAMES[m] || String(m || "").replace("claude-", "");
 // a session pinned to a model that's no longer listed (retired, or set outside
 // the UI) keeps its own option — otherwise the select would silently show, and
 // on the next edit save, the wrong model
@@ -1064,7 +1068,7 @@ function tokenOpts(cur){
   return o;
 }
 const modelOpts = (cur) => (MODELS.includes(cur) ? MODELS : [...MODELS, cur])
-  .map(m => `<option value="${esc(m)}"${m === cur ? " selected" : ""}>${esc(m.replace("claude-",""))}</option>`).join("");
+  .map(m => `<option value="${esc(m)}"${m === cur ? " selected" : ""}>${esc(modelLabel(m))}</option>`).join("");
 
 // ---------- sync (WS to the tower) ----------
 function send(obj){ if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify(obj)); return true; } catch (_) {} } return false; }   // false = not connected: nothing was sent
@@ -1210,10 +1214,11 @@ function ckBadge(sev, x, y, sz){   // ▲ warn · ■ critical, so severity neve
 const ckSetHTML = (el, h) => { if (el._ck !== h) { el._ck = h; el.innerHTML = h; } };  // no churn → no restarted animations, no refits
 // model badge: the family sets the shape AND the colour (fable ⬢, opus ●, sonnet ◆, haiku ▲), the major version inside
 function ckModel(model, sz = 18){
-  const parts = String(model).replace("claude-", "").split("-"), fam = parts[0], L = (fam[0] || "?").toUpperCase() + (/^\d+$/.test(parts[1] || "") ? parts[1] : "");
-  const C = { fable: "#b78cff", opus: "#e8a13c", sonnet: "#6aa8ff", haiku: "#74d4b4" }[fam] || "#8fa5c0";
+  const parts = String(model).replace("claude-", "").split("-"), gpt = parts[0] === "gpt";   // gpt-6-astra → astra, "A6"
+  const fam = gpt ? parts[parts.length - 1] : parts[0], L = (fam[0] || "?").toUpperCase() + (gpt ? String(parts[1] || "").split(".")[0] : /^\d+$/.test(parts[1] || "") ? parts[1] : "");
+  const C = { fable: "#b78cff", opus: "#e8a13c", sonnet: "#6aa8ff", haiku: "#74d4b4", astra: "#7fd3ff", sol: "#ffd24a" }[fam] || "#8fa5c0";
   const sh = { fable: `<path d="M10 1L18 5.5V14.5L10 19L2 14.5V5.5Z"/>`, opus: `<circle cx="10" cy="10" r="9"/>`, sonnet: `<path d="M10 .5L19.5 10L10 19.5L.5 10Z"/>`,
-    haiku: `<path d="M10 1L19.5 18H.5Z"/>` }[fam] || `<rect x="1" y="1" width="18" height="18" rx="4"/>`;
+    haiku: `<path d="M10 1L19.5 18H.5Z"/>` }[fam] || (gpt ? `<path d="M6.3 1H13.7L19 6.3V13.7L13.7 19H6.3L1 13.7V6.3Z"/>` : `<rect x="1" y="1" width="18" height="18" rx="4"/>`);
   return ckSvg(sz, sz, "0 0 20 20", `<g fill="${C}">${sh}</g><text x="10" y="${fam === "haiku" ? 15.5 : 13.6}" text-anchor="middle" font-size="${L.length > 2 ? 7.5 : 9.5}" font-weight="800" font-family="ui-monospace,Menlo,monospace" fill="#0b1220">${esc(L)}</text>`);
 }
 // token coin in the account's colour: dashed + hollow = auto (the tower picks), solid + pin = pinned
@@ -1295,7 +1300,7 @@ function renderCockpit(s){
   const off = !hostUp(s.host), ind = Number(s.indent) || 0, cwd = String(s.cwd || "?");
   ckSetHTML($("badges"), ckModel(model) + (tok ? ckCoin(tok, !!s.token) : "") +
     `<span class="cwd">${ckFolder()}${esc(cwd.split("/").filter(Boolean).pop() || cwd)}</span>`);
-  $("badges").title = `${model.replace("claude-", "")}${tok ? ` · token t${tok} (${s.token ? "pinned" : "auto"})` : ""} · ${cwd}`;
+  $("badges").title = `${modelLabel(model)}${tok ? ` · token t${tok} (${s.token ? "pinned" : "auto"})` : ""} · ${cwd}`;
   const lamp = (txt, cls, title) => `<span class="${cls}" title="${esc(title)}">${txt}</span>`;
   const ann = lamp("H", off ? "red" : "", `airfield ${s.host || "?"} ${off ? "OFFLINE" : "online"}`) +
     lamp("ED", s.dirty ? "lit" : "", s.dirty ? "history edited: the next turn rebuilds it" : "history not edited") +
@@ -1390,7 +1395,8 @@ function renderGauge(){
     const top = wk.length ? wk.reduce((x, y) => (y.pct > x.pct ? y : x)) : null;
     const ring = (w) => w && { pct: w.pct, el: w.reset && w.reset > now ? elOf(w.min <= 300 ? "5h" : "7d", w.reset) : null };
     rings.push(ckRing({ lab: "G", col: "#74d4b4", outer: ring(top || five), inner: top ? ring(five) : null, stale: now - (c.at || 0) > 6 * 3600e3,
-      title: `gpt (OpenAI) · ` + ws.map((w) => `${winLab(w.min)} ${Math.round(w.pct)}%`).join(" · ") + ` · as of ${ago(c.at)} ago` + (c.host ? ` (codex on ${c.host})` : "") }));
+      err: !!c.reached,   // a gpt plane hit the ChatGPT limit (the ground crew reports it; one login per machine, no failover)
+      title: `gpt (OpenAI) · ` + (c.reached ? `⛔ LIMIT REACHED: ${c.reached} · ` : "") + ws.map((w) => `${winLab(w.min)} ${Math.round(w.pct)}%`).join(" · ") + ` · as of ${ago(c.at)} ago` + (c.host ? ` (codex on ${c.host})` : "") }));
   }
   ckSetHTML(g, rings.join(""));
   if ($("gaugetip").classList.contains("on") && tipFor === "gauge") fillGaugeTip();  // live refresh while open
@@ -1473,7 +1479,8 @@ function fillGaugeTip(){
     const rows = [`<div class="acctrow"><span class="tkgpt">gpt</span> · OpenAI${c.plan ? " (" + esc(c.plan) + ")" : ""}<span class="when">${c.host ? esc(c.host) + " · " : ""}as of ${esc(ago(c.at))} ago</span></div>`];
     for (const w of c.windows) { const gone = w.reset && w.reset < Date.now(), u = gone ? 0 : (w.used || 0) / 100;
       rows.push(`<div class="winrow"><span class="w">${esc(winLab(w.min))}</span> <span class="${sevCls(u)}">${tipBar(u)}</span> <span class="pct ${sevCls(u)}">${Math.round(u * 100)}%</span> <span class="rst">${gone ? "· reset since the reading" : w.reset ? "· resets " + untilTxt(w.reset) : ""}</span></div>`); }
-    rows.push(`<div class="meta">read from codex's own logs at its last run (never probed)${c.reached ? " · limit reached: " + esc(c.reached) : ""}</div>`);
+    if (c.reached) rows.push(`<div class="meta" style="color:var(--bad)">⛔ limit reached: ${esc(c.reached)} (one ChatGPT login per machine: no failover)</div>`);
+    rows.push(`<div class="meta">read from codex's own logs at its last run (never probed)</div>`);
     blocks.push(rows.join(""));
   }
   const newest = Math.max(0, ...Object.values(u).map((a) => (a && a.at) || 0));
@@ -1525,7 +1532,7 @@ function fillPlaneTip(){
   tip.innerHTML = `<div class="acctrow">${esc(s.title || view)}<span class="when">page ${esc(PAGE_VER.startsWith("__") ? "dev" : PAGE_VER.slice(0, 7))}</span></div>` +
     row(ckHost(!off), "airfield", `${esc(s.host || "?")} ${off ? '<b style="color:var(--bad)">offline</b>' : "<small>online</small>"}`) +
     row(ckFolder(16), "folder", esc(s.cwd || "?")) +
-    row(ckModel(model), "model", esc(model.replace("claude-", ""))) +
+    row(ckModel(model), "model", esc(modelLabel(model))) +
     (tok ? row(ckCoin(tok, !!s.token), "token", `t${esc(String(tok))} <small>${s.token ? "pinned" : "auto: the tower picks"}</small>`) : "") +
     row(ckHeat(s, 18, "tip"), "cache", esc(ckHeatTxt(s))) +
     row(ckCtx(s.totalTokens, max), "context", `${s.ctxEst ? "~" : ""}${fmtTok(s.totalTokens)} of ${fmtTok(max)} <small>${Math.round((s.totalTokens || 0) / max * 100)}%${s.ctxEst ? " · estimated after ✂ trim" : ""}</small>`) +
@@ -1784,7 +1791,7 @@ $("addplane").addEventListener("click", (e) => {
   e.stopPropagation();
   const hh = hosts();
   const q = quickSpec();
-  const qline = q ? [(q.head.model || MODELS[0]).replace("claude-", ""), q.host || "no airfield online", q.head.cwd || "its own folder"].join(" · ") : "";
+  const qline = q ? [modelLabel(q.head.model || MODELS[0]), q.host || "no airfield online", q.head.cwd || "its own folder"].join(" · ") : "";
   sheet(`
     <h3>new session</h3>
     ${q ? `<button class="quick" id="f-quick" title="rolls out a plane with the settings and system prompt from the tower's quick-plane file">${esc(q.head.button || "⚡ quick plane")}<small>${esc(qline)} · name optional</small></button>` : ""}
@@ -2083,7 +2090,9 @@ function buildCfg(cfg){
     // REAL fork when the parent is clean: first ⚡ runs `--resume <parent> --fork-session`
     // — full context (tool results + thinking), one cold cache write, parent untouched.
     // Fallback (no sid / edited history): mirror fork — text-only rebuild via dirty.
-    const real = !!(s2.claudeSessionId && !s2.dirty && s2.sidHost && s2.cwd); // empty cwd remaps per-id → parent transcript unreachable
+    // codex planes (gpt-*): always a mirror fork, i.e. a fresh codex thread from the visible text (Claude planes only, for now)
+    const codex = isGpt(s2.model) || s2.sidRunner === "codex";
+    const real = !codex && !!(s2.claudeSessionId && !s2.dirty && s2.sidHost && s2.cwd); // empty cwd remaps per-id → parent transcript unreachable
     patch({ sessions: { [fid]: Object.assign({
       title: (s2.title || id) + " ⑂", emoji: s2.emoji || "🛩", host: s2.host, cwd: s2.cwd, model: s2.model, token: s2.token || null, tools: s2.tools,
       systemPrompt: s2.systemPrompt, systemMode: s2.systemMode,
@@ -2095,6 +2104,7 @@ function buildCfg(cfg){
       : { dirty: true }) } });
     openSession(fid);
     hint(real ? "⑂ full-context fork — first ⚡ branches the real transcript (one cold cache write)"
+       : codex ? "⑂ text fork — first ⚡ starts a fresh codex thread from the visible conversation (full-context forks: Claude planes only, for now)"
               : "⑂ mirror fork — first ⚡ rebuilds from the text mirror");
   });
   cfg.querySelector("#c-del").addEventListener("click", (e) => {
@@ -2267,7 +2277,7 @@ function renderSession(){
   $("hdr-title").textContent = (hu ? "" : (s.emoji || emojiFor(view, s)) + " ") + (s.title || view);
   const hot = s.running ? "flying" : isHot(s) ? `hot ${ago(s.lastRunEndedAt)}` : "cold";
   const off = !hostUp(s.host);
-  $("hdr-sub").textContent = `${s.host || "?"}${off ? "⚠" : ""} · ${s.cwd || "?"} · ${(s.model || "fable-5").replace("claude-","")}${s.lastToken || s.token ? " · t" + (s.lastToken || s.token) + (s.token ? "" : "(auto)") : ""} · ${hot} · ${s.ctxEst ? "~" : ""}${fmtTok(s.totalTokens)} ctx${s.systemPrompt ? (s.systemMode === "replace" ? " · sys⇄" : " · sys+") : ""}${s.useClaudeMd ? " · 📋md" : ""}${s.useMemory === false ? " · mem✗" : ""}${s.useSkills === false ? " · skills✗" : ""}${s.dirty ? " · edited⟲" : ""}${(Number(s.indent) || 0) ? " · ⇥" + s.indent : ""}`;
+  $("hdr-sub").textContent = `${s.host || "?"}${off ? "⚠" : ""} · ${s.cwd || "?"} · ${modelLabel(s.model || "fable-5")}${s.lastToken || s.token ? " · t" + (s.lastToken || s.token) + (s.token ? "" : "(auto)") : ""} · ${hot} · ${s.ctxEst ? "~" : ""}${fmtTok(s.totalTokens)} ctx${s.systemPrompt ? (s.systemMode === "replace" ? " · sys⇄" : " · sys+") : ""}${s.useClaudeMd ? " · 📋md" : ""}${s.useMemory === false ? " · mem✗" : ""}${s.useSkills === false ? " · skills✗" : ""}${s.dirty ? " · edited⟲" : ""}${(Number(s.indent) || 0) ? " · ⇥" + s.indent : ""}`;
   const ind = Number(s.indent) || 0;
   const ib = $("indent");
   ib.classList.toggle("act", ind > 0);
@@ -2292,7 +2302,10 @@ function renderSession(){
   const trb = $("trimbtn");
   trb.style.display = (doc[0].towerFeatures || {}).ctxtrim ? "block" : "none";
   trb.classList.toggle("act", !!s.ctxTrim);
-  trb.title = s.ctxTrim ? "✂ trimmed: ↶ undo is open until the next turn" : "✂ trim: shrink this plane's context";
+  const trOff = isGpt(s.model) || s.sidRunner === "codex";
+  trb.style.opacity = trOff ? ".35" : "";
+  trb.title = trOff ? "✂ trim: Claude planes only, for now (this plane flies on codex)"
+    : s.ctxTrim ? "✂ trimmed: ↶ undo is open until the next turn" : "✂ trim: shrink this plane's context";
   const tb = $("termbtn");
   tb.style.display = "block";
   tb.classList.toggle("act", termOn);
@@ -2879,7 +2892,7 @@ $("runbtn").addEventListener("click", () => {
   const text = $("box").value.trim();
   if (!towerLive()) { hint("⚠ not connected to the tower — " + (text ? "your text stays in the box; " : "") + "try again when it says live"); return; }
   $("box").value = ""; autoGrow(); saveDraft();
-  hint(s.dirty ? "rebuilding edited history — cold cache this run" : "⚡ cleared for takeoff…");
+  hint(s.dirty ? (isGpt(s.model) ? "edited history: a fresh codex thread from the visible text — cold read this run" : "rebuilding edited history — cold cache this run") : "⚡ cleared for takeoff…");
   if (text) sendText({ type: "run", session: view, text }, text); else send({ type: "run", session: view });
 });
 setInterval(() => {
@@ -3780,7 +3793,12 @@ function trimSheet(){
   });
   load();
 }
-$("trimbtn").addEventListener("click", () => { if (view) trimSheet(); });
+$("trimbtn").addEventListener("click", () => {
+  if (!view) return;
+  const s = sess(view);
+  if (s && (isGpt(s.model) || s.sidRunner === "codex")) { hint("✂ trim is for Claude planes only, for now: this plane flies on codex"); return; }
+  trimSheet();
+});
 $("termbtn").addEventListener("click", () => {
   if (!view) return;
   if (termOn) { closeTerm(); renderSession(); return; }

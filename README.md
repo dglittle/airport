@@ -237,6 +237,57 @@ lists and scratch pads that should live where the work lives.
 - **🖼 plane icons.** `POST /icon {pass, session, png: base64}` (any PNG ≤ 1 MB)
   gives a plane a picture on the tarmac in place of its emoji.
 
+## 🪐 gpt planes: OpenAI models through the codex CLI
+
+Pick **🪐 astra (gpt-6-astra)** or **☀ sol (gpt-5.6-sol)** as a plane's model
+and its turns fly on the [codex CLI](https://github.com/openai/codex) on the
+airfield's own ChatGPT login (`~/.codex/auth.json`), not on claude. Everything
+else (boxes, ⚡ / ◼ / ⏭ queue, files, terminal, flight plan) works the same.
+
+- **A turn** is `codex exec --json` in the plane's cwd (or
+  `codex exec resume <thread>`), prompt on stdin, with no sandbox and no
+  approvals (`--dangerously-bypass-approvals-and-sandbox`), in its own process
+  group; ◼ also kills the shell commands codex started in groups of their own.
+  Its events become the usual boxes: replies → ai boxes, shell commands →
+  `▸ Bash` + output, file edits → `▸ Write` / `▸ Edit` (so ✈ landed lists
+  them), web searches → `▸ WebSearch`.
+- **The thread id** is stored as `claudeSessionId` with `sidRunner: "codex"`;
+  the next turn resumes it when the history is clean and it last ran on this
+  machine.
+- **System prompt:** a short runner note ("you're on codex, driven by airport")
+  plus the plane's system prompt go in as `-c developer_instructions=…` on
+  every turn (kept out of the thread, like `--append-system-prompt`).
+  The **CLAUDE.md** checkbox maps to codex's project file: off = AGENTS.md is
+  ignored (`project_doc_max_bytes=0`), on = AGENTS.md, or CLAUDE.md when the
+  cwd has no AGENTS.md. The memory and skills checkboxes don't apply.
+- **Cost** is API-equivalent (the ChatGPT plan itself pays nothing per turn):
+  astra $10 / $1 / $50, sol $5 / $0.50 / $30 per M tokens in / cached in / out
+  (codex's `cached_input_tokens` is a subset of `input_tokens`). The tower
+  keeps Σ per thread. The context number is the thread's last model call,
+  read from codex's own log (`~/.codex/sessions/…/rollout-*-<thread>.jsonl`).
+  A short Q&A costs about $0.02 (sol) to $0.03 (astra); most of it is codex's
+  ~11k-token cached prefix.
+- **Rebuilds = a fresh codex thread.** A codex thread can't be edited, cut or
+  branched in place, so wherever a claude plane would rebuild its transcript
+  (✎ edited or deleted history, a ⇥ detour zap, a ⑂ fork's first turn, a move
+  to another machine, a switch from a claude model) the next turn starts a
+  FRESH thread whose first prompt carries the visible conversation as text
+  (⟲ box; tool output and reasoning don't survive). Switching back to a claude
+  model rebuilds a claude transcript the usual way.
+- **Claude planes only, for now:** ✂ auto-trim (the button is dimmed and the
+  tower refuses it), and full-context ⑂ forks (a gpt plane's fork is always a
+  text fork). Briefings, ⛽ pumps and ⏰ wakes work (a pump turn is a fresh
+  thread each time).
+- **Usage:** codex has ONE ChatGPT login per machine, so there's no failover.
+  A turn refused for the limit gets a clear ✗ box ("ChatGPT usage limit hit on
+  <machine>", with the last reading's reset time), its prompt stays pending
+  for the next ⚡, and the **G** ring turns red with "limit reached" until a
+  later codex run reads fresh limits.
+- **Setup:** each ground crew needs the codex CLI, logged in. It looks for
+  `AIRPORT_CODEX_BIN`, then `/opt/homebrew/bin/codex`, `/usr/local/bin/codex`,
+  then `codex` on PATH. A crew older than this feature can't fly gpt planes
+  (the tower says it needs a restart).
+
 ## Planes that fly themselves
 
 - **⏭ queue.** Typing while a plane is flying queues the message; it goes out
@@ -339,7 +390,8 @@ and never written to disk on the tower. Needs `OPENAI_API_KEY`.
 - **gpt dial:** the OpenAI (ChatGPT / codex) subscription's windows, read
   passively from the codex CLI's own session logs on the tower's machine
   (`~/.codex/sessions`), never probed: as fresh as the last codex run, and it
-  says how old.
+  says how old. Each ground crew reports its own machine's newest reading too
+  (the newest wins), and a 🪐 gpt plane that hits the limit turns the ring red.
 - **Box meter:** the tower machine's RAM, swap, and every ✻ claude process
   on it with its RSS (airport's turns and anything else), pushed every 10 s.
   Hover or tap it for a card that also names the **biggest processes**, by
@@ -430,6 +482,7 @@ Env vars, or `KEY=VALUE` lines in `~/.airport/.env` (env wins):
 | `AIRPORT_SERVER` | daemon | `ws://localhost:7800` | tower URL (`http(s)://` also accepted) |
 | `AIRPORT_HOST_NAME` | daemon | short hostname | this machine's airfield name |
 | `AIRPORT_CLAUDE_BIN` | daemon | `claude` | the CLI |
+| `AIRPORT_CODEX_BIN` | daemon | `/opt/homebrew/bin/codex`, `/usr/local/bin/codex` or `codex` | the codex CLI for 🪐 gpt planes |
 | `AIRPORT_DEFAULT_MODEL` | daemon | `claude-fable-5` | when a session doesn't say |
 | `AIRPORT_SESS_ROOT` | daemon | `~/airport-sessions` | where remapped cwds live |
 | `AIRPORT_ROOTS` | daemon | *(none)* | extra cwd whitelist, colon-separated; `/` = allow everything |
@@ -531,6 +584,7 @@ The doc:
     indent,                     // current detour depth — new boxes get depth stamped from this
     state, running, startedAt,  // ready | processing | offline
     claudeSessionId, sidHost, dirty,
+    sidRunner,                  // "codex" = claudeSessionId is a codex thread (a 🪐 gpt plane's); absent = a claude transcript
     trim,                       // pending ✂ tail-trim: {text: first zapped turn's prompt}
     ctxTrim, ctxEst, ctxTrimming, // ✂ auto-trim: the last trim, undoable until a turn runs {at, backup, size, mtimeMs, before, keys…}
                                 //   · totalTokens is an estimate · a trim is in progress

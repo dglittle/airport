@@ -395,6 +395,8 @@ function routeRun(id, text, fail) {
   if (typeof text === "string" && text.trim()) addBox(id, "user", text.trim().slice(0, 64 * 1024));
   const host = hostSocket(s.host);
   if (!host) return fail("no ground crew online for '" + (s.host || "?") + "'");
+  if (/^gpt-/.test(s.model || "") && !((doc[0].hosts || {})[s.host] || {}).codex)
+    return fail("the ground crew on " + s.host + " needs a restart to fly gpt models (codex)");
   const boxes = orderedBoxes(sess(id));
   // prompt = trailing contiguous unsynced user boxes
   const promptBoxes = [];
@@ -428,7 +430,7 @@ function routeRun(id, text, fail) {
       meta: { cwd: s.cwd || "", model: s.model || "", systemPrompt: s.systemPrompt || "",
               systemMode: s.systemMode || "append", tools: s.tools || "",
               useClaudeMd: !!s.useClaudeMd, useMemory: s.useMemory !== false, useSkills: s.useSkills !== false,
-              claudeSessionId: s.claudeSessionId || null, sidHost: s.sidHost || null, dirty: !!s.dirty,
+              claudeSessionId: s.claudeSessionId || null, sidHost: s.sidHost || null, sidRunner: s.sidRunner || null, dirty: !!s.dirty,
               forkNext: !!s.forkNext, token: Number(s.token) || null } }));
   } catch (_) {
     apply({ sessions: { [id]: { running: false, state: "ready" } } });
@@ -1554,10 +1556,14 @@ wss.on("connection", (ws, req) => {
       // explicitly even for failures.
       else if (s.trim && !m.failed) { patch.trim = null; patch.dirty = true; }
       if (m.token) patch.lastToken = Number(m.token);
-      if (m.claudeSessionId) { patch.claudeSessionId = m.claudeSessionId; patch.sidHost = m.sidHost || s.host; }
+      // sidRunner "codex" = claudeSessionId is a codex thread (a gpt-* plane's), not a claude transcript
+      if (m.claudeSessionId) { patch.claudeSessionId = m.claudeSessionId; patch.sidHost = m.sidHost || s.host; patch.sidRunner = m.runner || null; }
       // a successful fork turn consumed forkNext (the daemon reported the NEW sid);
       // a failed one keeps it so the next ⚡ re-attempts the branch (never appends to the parent)
       if (s.forkNext) patch.forkNext = m.failed ? true : null;
+      // codex reports no running total: the tower keeps one per thread (API-equivalent, like each turn's cost)
+      if (m.runner === "codex" && m.stats && m.stats.cost != null)
+        m.stats.total = +(((s.sidRunner === "codex" && m.claudeSessionId === s.claudeSessionId) ? Number(s.costTotal) || 0 : 0) + m.stats.cost).toFixed(6);
       if (m.stats) {
         // a model the ground crew can't price yet (newer than its price table) → the rise in the CLI's own running
         // total for this same transcript is this turn's cost (exactly what the CLI charged)
@@ -1614,6 +1620,7 @@ wss.on("connection", (ws, req) => {
       const bounce = (error) => { try { ws.send(JSON.stringify({ type: "ctxtrim-res", reqId: m.reqId, op, ok: false, error })); } catch (_) {} };
       if (!s || s.kind) return bounce("no such plane");
       if (!["plan", "apply", "undo"].includes(op)) return bounce("unknown op");
+      if (s.sidRunner === "codex" || /^gpt-/.test(s.model || "")) return bounce("✂ auto-trim is for Claude planes only, for now (this plane flies on codex)");
       if (!s.claudeSessionId || !s.sidHost) return bounce("no transcript yet: fly a turn first");
       if (s.running) return bounce("the plane is flying: trim after it lands");
       if (s.ctxTrimming) return bounce("already trimming");

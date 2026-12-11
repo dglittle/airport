@@ -24,6 +24,11 @@
 //   AIRPORT_SESS_ROOT      where remapped session cwds live (default ~/airport-sessions)
 //   AIRPORT_ROOTS          extra cwd whitelist, colon-separated (e.g. ~/code:~/src)
 //   AIRPORT_MAX_TURNS      concurrent turn cap (default 2)
+//   AIRPORT_CODEX_BIN      codex CLI for gpt-* planes (default /opt/homebrew/bin/codex or
+//                          /usr/local/bin/codex if present, else "codex" on PATH)
+//
+// gpt-* models (🪐 gpt-6-astra, ☀ gpt-5.6-sol) fly on the codex CLI instead of
+// claude, on this machine's ChatGPT login (~/.codex/auth.json): see runCodex().
 //
 // Auth to claude: up to two subscription oauth tokens in <state>/.env
 // (CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CODE_OAUTH_TOKEN_2) with STICKY FAILOVER on
@@ -53,6 +58,9 @@ const SERVER = (process.env.AIRPORT_SERVER || "ws://localhost:7800")
   .replace(/^http/, "ws").replace(/\/+$/, "");
 const PASS = process.env.AIRPORT_PASS || null;
 const CLAUDE_BIN = process.env.AIRPORT_CLAUDE_BIN || "claude";
+// launchd's PATH lacks homebrew: try the usual install spots before PATH
+const CODEX_BIN = process.env.AIRPORT_CODEX_BIN ||
+  ["/opt/homebrew/bin/codex", "/usr/local/bin/codex"].find((p) => fs.existsSync(p)) || "codex";
 const DEFAULT_MODEL = process.env.AIRPORT_DEFAULT_MODEL || "claude-fable-5";
 const DEFAULT_TOOLS = "Bash,Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,TodoWrite";
 const TURN_TIMEOUT_MS = Number(process.env.AIRPORT_TURN_TIMEOUT_MS || 0); // 0 = no limit (◼ stop is the brake)
@@ -129,6 +137,8 @@ const LIMIT_RE = /limit|allowance|quota|exceed|credit|unauthorized|invalid.*(key
 
 let CLAUDE_VERSION = "2.1.207";
 execFile(CLAUDE_BIN, ["--version"], (e, out) => { if (!e && out) CLAUDE_VERSION = out.trim().split(/\s/)[0]; });
+let CODEX_VERSION = null; // null = no codex CLI here: gpt-* turns fail with a clear box
+execFile(CODEX_BIN, ["--version"], (e, out) => { if (!e && out) CODEX_VERSION = out.trim().split(/\s/).pop(); });
 
 function log(msg) {
   console.log(`[${new Date().toISOString().replace("T", " ").slice(0, 19)}] ${msg}`);
@@ -301,10 +311,11 @@ function failRun(id, error) {
 function run(cmd, attempt = 0) {
   const id = cmd.session;
   if (procs.has(id)) { failRun(id, "already running here"); return; }
+  stopped.delete(id);
   // cap: the tower sends the per-airfield value (UI-adjustable); env is the fallback
   const cap = Math.max(1, Number(cmd.cap) || MAX_CONCURRENT_TURNS);
   if (procs.size >= cap) { failRun(id, "ground crew busy (turn cap " + cap + ")"); return; }
-  if (!TOKENS.length && process.env.ANTHROPIC_API_KEY) {
+  if (!TOKENS.length && process.env.ANTHROPIC_API_KEY && !isCodexModel(cmd.meta.model)) {
     failRun(id, "ANTHROPIC_API_KEY is set and no oauth tokens configured — that would bill cash, not the plan"); return;
   }
 
@@ -313,8 +324,9 @@ function run(cmd, attempt = 0) {
   catch (e) { failRun(id, "cwd: " + e.message); return; }
 
   const model = cmd.meta.model || DEFAULT_MODEL;
+  if (isCodexModel(model)) { runCodex(cmd, cwd, remapped, model); return; }
 
-  let resumeSid = cmd.meta.claudeSessionId;
+  let resumeSid = cmd.meta.sidRunner === "codex" ? null : cmd.meta.claudeSessionId; // a codex thread id means nothing to claude
   let synthed = false;
   // resumable = clean history, ran here last, AND the transcript actually exists in
   // THIS effective cwd (claude locates sessions per-cwd — a remapped cwd, e.g. a
@@ -463,15 +475,238 @@ function run(cmd, attempt = 0) {
   });
 }
 
+// ---------- the codex runner: gpt-* planes (OpenAI models on this machine's ChatGPT login) ----------
+// One turn = `codex exec --json` (verified on codex-cli 0.153.4 and 0.157.1):
+//   • fresh thread: `codex exec … -C <cwd> -`; resume: `codex exec resume … <thread> -`; the prompt goes on stdin.
+//     No sandbox, no approvals (--dangerously-bypass-approvals-and-sandbox), like claude planes' permission mode.
+//   • the plane's system prompt (+ a short runner note) rides as `-c developer_instructions=…` on EVERY turn:
+//     codex keeps it out of the thread, like claude's --append-system-prompt.
+//   • the CLAUDE.md checkbox maps to codex's own project file: off = AGENTS.md ignored (project_doc_max_bytes=0),
+//     on = AGENTS.md, or CLAUDE.md when there's no AGENTS.md.
+//   • the thread id (thread.started) is stored as the plane's claudeSessionId, with sidRunner "codex".
+// Codex threads can't be edited, trimmed or forked in place, so whenever a claude plane would REBUILD (edited or
+// zapped history, a fork's first turn, a move between machines, a switch from a claude model) the codex runner
+// starts a FRESH thread whose first prompt carries the visible conversation as text.
+// Cost is API-equivalent (the ChatGPT plan itself pays nothing per turn): $/M tokens in / cached in / out.
+// codex reports cached_input_tokens as a SUBSET of input_tokens; turn.completed usage is this turn only.
+const isCodexModel = (m) => /^gpt-/.test(String(m || ""));
+const CODEX_PRICES = { "gpt-6-astra": { in: 10, cached: 1, out: 50 }, "gpt-5.6-sol": { in: 5, cached: 0.5, out: 30 } };
+const CODEX_LIMIT_RE = /usage limit|rate.?limit|limit reached|hit your|quota|too many requests|\b429\b/i;
+const codexThreadFiles = new Map(); // thread id -> rollout file path
+
+// codex's own log of a thread: ~/.codex/sessions/Y/M/D/rollout-<ts>-<thread>.jsonl (newest days first)
+function codexRollout(thread) {
+  if (!thread) return null;
+  const known = codexThreadFiles.get(thread);
+  if (known && fs.existsSync(known)) return known;
+  const ls = (d) => { try { return fs.readdirSync(d).sort().reverse(); } catch (_) { return []; } };
+  let days = 0;
+  for (const y of ls(CODEX_SESS)) for (const m of ls(path.join(CODEX_SESS, y))) for (const d of ls(path.join(CODEX_SESS, y, m))) {
+    if (++days > 120) return null;
+    const dir = path.join(CODEX_SESS, y, m, d), f = ls(dir).find((n) => n.endsWith("-" + thread + ".jsonl"));
+    if (f) { codexThreadFiles.set(thread, path.join(dir, f)); return path.join(dir, f); }
+  }
+  return null;
+}
+// from codex's token_count records (one per model call): ctx = the thread's LAST call (input + output), and
+// since = the usage of the calls made after `since` (ms) — an interrupted turn never gets its turn.completed
+function codexCalls(thread, since) {
+  const r = { ctx: 0, in: 0, cached: 0, out: 0 };
+  try {
+    const p = codexRollout(thread);
+    if (!p) return r;
+    const fd = fs.openSync(p, "r"), size = fs.fstatSync(fd).size, len = Math.min(size, 4 * 1024 * 1024), buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len); fs.closeSync(fd);
+    const lines = buf.toString("utf8").split("\n");
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (!lines[i].includes('"last_token_usage"')) continue;
+      let o; try { o = JSON.parse(lines[i]); } catch (_) { continue; }
+      const u = o.payload && o.payload.info && o.payload.info.last_token_usage;
+      if (!u) continue;
+      if (!r.ctx) r.ctx = (u.input_tokens || 0) + (u.output_tokens || 0);
+      if (!since || !(new Date(o.timestamp).getTime() >= since)) break;
+      r.in += u.input_tokens || 0; r.cached += u.cached_input_tokens || 0; r.out += u.output_tokens || 0;
+    }
+  } catch (_) {}
+  return r;
+}
+function codexNote(model) {
+  return `You are running on OpenAI ${model} through the Codex CLI (codex exec), driven by airport: each turn is one ` +
+    `\`codex exec\` run started by airport's ground crew on "${HOST_NAME}". The user reads your replies as boxes on a ` +
+    `web page, often on a phone: keep replies short and skimmable. If a system prompt below mentions Claude Code ` +
+    `tools, use your shell and patch tools instead.`;
+}
+// a fresh thread's first prompt carries the visible conversation (user/ai boxes) as text
+function codexHistoryText(history) {
+  const turns = [];
+  for (const b of history) {
+    if (b.role !== "user" && b.role !== "ai") continue;
+    const who = b.role === "ai" ? "assistant" : "user";
+    if (turns.length && turns[turns.length - 1].who === who) turns[turns.length - 1].text += "\n\n" + (b.text || "");
+    else turns.push({ who, text: b.text || "" });
+  }
+  if (!turns.length) return "";
+  return "━━━ the conversation so far (rebuilt from the visible messages; earlier tool calls and their output are not included) ━━━\n\n" +
+    turns.map((t) => `[${t.who}]\n${t.text}`).join("\n\n") + "\n\n━━━ the new message ━━━\n\n";
+}
+// "/bin/bash -lc 'ls -la'" → "ls -la" (and the "…" form codex uses when the command has single quotes)
+function codexCommand(c) {
+  c = String(c || "");
+  let m = /^\S*\/(?:ba|z)?sh -l?c '([\s\S]*)'$/.exec(c);
+  if (m) return m[1].replace(/'\\''/g, "'");
+  m = /^\S*\/(?:ba|z)?sh -l?c "([\s\S]*)"$/.exec(c);
+  return m ? m[1].replace(/\\(["\\$`])/g, "$1") : c;
+}
+// a limit hit's reset time, from this machine's newest codex limits reading
+function codexResetNote() {
+  const d = codexLimits();
+  if (!d || !d.windows || !d.windows.length) return "";
+  const w = d.windows.slice().sort((a, b) => b.used - a.used)[0];
+  return w.reset && w.reset > Date.now() ? ` (Last reading here: ${Math.round(w.used)}% of a ${w.min >= 1440 ? Math.round(w.min / 1440) + "-day" : Math.round(w.min / 60) + "-hour"} window used, resets ${new Date(w.reset).toISOString().replace("T", " ").slice(0, 16)} UTC.)` : "";
+}
+// a limit hit goes on the G ring right away: this machine's newest reading, stamped now, with `reached` set
+function reportCodexLimit(text) {
+  const d = codexLimits() || { plan: null, windows: [] };
+  towerSend({ type: "codex", data: Object.assign({}, d, { at: Date.now(), reached: `hit by a gpt plane on ${HOST_NAME}: ${String(text).slice(0, 160)}` }) });
+}
+
+function runCodex(cmd, cwd, remapped, model) {
+  const id = cmd.session, t0 = Date.now();
+  if (!CODEX_VERSION && !fs.existsSync(CODEX_BIN)) { failRun(id, `no codex CLI on ${HOST_NAME} (looked for ${CODEX_BIN}; set AIRPORT_CODEX_BIN)`); return; }
+  const thread0 = cmd.meta.sidRunner === "codex" ? cmd.meta.claudeSessionId : null;
+  const resumable = !!(thread0 && !cmd.meta.dirty && cmd.meta.sidHost === HOST_NAME && !cmd.meta.forkNext &&
+    !(cmd.trim && cmd.trim.text) && codexRollout(thread0));
+  const hist = resumable ? "" : codexHistoryText(cmd.history || []);
+  const fresh = !!hist; // a rebuild: dirty / trim / fork / move / model switch reconciled by this run
+
+  const dev = codexNote(model) + (cmd.meta.systemPrompt ? "\n\n" + cmd.meta.systemPrompt : "");
+  const common = ["--json", "-m", model, "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox",
+    "-c", "developer_instructions=" + JSON.stringify(dev),   // a JSON string is a valid TOML basic string
+    "-c", "shell_environment_policy.inherit=all",
+    "-c", cmd.meta.useClaudeMd ? 'project_doc_fallback_filenames=["CLAUDE.md"]' : "project_doc_max_bytes=0"];
+  const args = resumable ? ["exec", "resume", ...common, thread0, "-"] : ["exec", ...common, "-C", cwd, "-"];
+
+  const env = { ...process.env };
+  delete env.CODEX_API_KEY; delete env.OPENAI_API_KEY; // the ChatGPT login only — never bill an API key by accident
+  let child;
+  try { child = spawn(CODEX_BIN, args, { cwd, detached: true, env, stdio: ["pipe", "pipe", "pipe"] }); }
+  catch (e) { failRun(id, "spawn codex: " + e.message); return; }
+  procs.set(id, child);
+  child.stdin.on("error", () => {});
+  child.stdin.end(hist + cmd.prompt);
+  if (fresh)
+    addBox(id, "tool", (cmd.meta.sidHost && cmd.meta.sidHost !== HOST_NAME && thread0
+      ? `🛬 plane flew to ${HOST_NAME} — fresh codex thread here`
+      : "⟲ fresh codex thread") + " (the visible conversation goes in as text: one cold read)"
+      + (remapped ? `\n🧭 hangar here: ${cwd} (stored cwd doesn't fit this machine)` : ""), { synced: true, sys: true });
+
+  const killer = TURN_TIMEOUT_MS > 0
+    ? setTimeout(() => { log(`turn timeout (${id})`); try { process.kill(-child.pid, "SIGTERM"); } catch (_) {} }, TURN_TIMEOUT_MS)
+    : null;
+  const acc = { thread: null, in: 0, cached: 0, out: 0, completed: false, err: "" };
+  let buf = "", stderr = "";
+  const tool = (name, input) => addBox(id, "tool", ctxtrim.toolUseBoxText({ name, input }), { synced: true });
+  const result = (t) => addBox(id, "tool", t.length > 1500 ? t.slice(0, 1500) + `\n… [${t.length} chars]` : t, { synced: true, result: true });
+  child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-4000); });
+  child.stdout.on("data", (d) => {
+    buf += d;
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+      let ev; try { ev = JSON.parse(line); } catch (_) { continue; }
+      const it = ev.item || {};
+      if (ev.type === "thread.started" && ev.thread_id) acc.thread = ev.thread_id;
+      else if (ev.type === "item.started" && it.type === "command_execution") tool("Bash", { command: codexCommand(it.command) });
+      else if (ev.type === "item.completed") {
+        if (it.type === "agent_message" && String(it.text || "").trim()) addBox(id, "ai", it.text, { synced: true });
+        else if (it.type === "command_execution") {
+          const out = String(it.aggregated_output || "").trim(), code = it.exit_code;
+          if (out || (code != null && code !== 0)) result(out + (code != null && code !== 0 ? (out ? "\n" : "") + `(exit ${code})` : ""));
+        } else if (it.type === "file_change") {
+          // ▸ Write / ▸ Edit with file_path first: the page's ✈ landed card picks these up
+          for (const c of it.changes || []) tool(c.kind === "add" ? "Write" : c.kind === "delete" ? "Delete" : "Edit", { file_path: c.path });
+          if (it.status && it.status !== "completed") result("(patch " + it.status + ")");
+        } else if (it.type === "web_search") tool("WebSearch", { query: it.query || "" });
+        else if (it.type === "mcp_tool_call") tool("mcp:" + (it.server || "?") + "." + (it.tool || "?"), it.arguments || {});
+        else if (it.type === "error" && it.message) addBox(id, "tool", "⚠ " + it.message, { synced: true, sys: true });
+      } else if (ev.type === "turn.completed") {
+        const u = ev.usage || {};
+        acc.completed = true;
+        acc.in += u.input_tokens || 0; acc.cached += u.cached_input_tokens || 0; acc.out += u.output_tokens || 0;
+      } else if (ev.type === "turn.failed") acc.err = (ev.error && (ev.error.message || String(ev.error))) || "turn failed";
+      else if (ev.type === "error" && ev.message) acc.err = acc.err || String(ev.message);
+    }
+  });
+
+  child.on("close", (code) => {
+    clearTimeout(killer);
+    procs.delete(id);
+    const wasStopped = stopped.delete(id);
+    const failed = code !== 0 || !acc.completed || wasStopped;
+    // codex prints some refusals (usage limit, auth) only on stderr
+    const errText = wasStopped ? "interrupted" : acc.err || stderr.trim().split("\n").filter((l) => /error|limit|denied|auth/i.test(l)).pop() || (code == null ? "stopped" : "codex exited " + code);
+    const limit = failed && CODEX_LIMIT_RE.test(errText + " " + stderr);
+    if (failed && !wasStopped) // (◼ already said so)
+      addBox(id, "tool", limit
+        ? `✗ ChatGPT usage limit hit on ${HOST_NAME}: ${errText}\ncodex has one ChatGPT login per machine, so there's no failover: wait for the reset, fly this plane from another machine, or switch it to a Claude model.${codexResetNote()}`
+        : "✗ " + errText + (stderr && !acc.err ? "\n" + stderr.slice(-500) : ""), { synced: true, err: true });
+    const thread = acc.thread || (resumable ? thread0 : null);
+    const calls = thread ? codexCalls(thread, acc.completed ? 0 : t0) : null;
+    if (!acc.completed && calls) Object.assign(acc, { in: calls.in, cached: calls.cached, out: calls.out }); // ◼ / failed mid-turn
+    const p = CODEX_PRICES[model] || CODEX_PRICES["gpt-6-astra"];
+    const cost = ((acc.in - acc.cached) * p.in + acc.cached * p.cached + acc.out * p.out) / 1e6;
+    runDone(id, {
+      // a failed fresh start that never got a thread keeps the old id (and dirty), so the next ⚡ rebuilds again
+      claudeSessionId: thread || cmd.meta.claudeSessionId || null, sidHost: thread ? HOST_NAME : cmd.meta.sidHost || null,
+      runner: thread ? "codex" : cmd.meta.sidRunner || null,
+      // any NEW thread reconciles edited history / a pending zap / a fork (its first prompt was the visible text)
+      unsent: failed && !acc.in && !acc.out, // no model call happened: the prompt boxes stay pending for the next ⚡
+      failed, token: null, synthed: !resumable && !!acc.thread, trimConsumed: !resumable && !!acc.thread,
+      error: failed ? (limit ? "ChatGPT usage limit (codex, " + HOST_NAME + ")" : errText.slice(0, 200)) : null,
+      stats: {
+        ms: Date.now() - t0, cost: acc.completed || acc.in ? cost : null, total: 0, model,
+        out: acc.out, in: Math.max(0, acc.in - acc.cached), cread: acc.cached, cwrite: 0,
+        ctx: calls ? calls.ctx : 0,
+      },
+    });
+    if (limit) reportCodexLimit(errText);
+    log(`codex turn done (${id}) failed=${failed} thread ${thread || "-"} turn $${cost.toFixed(4)} (API-equivalent)`);
+    setTimeout(reportCodex, 1000); // the run just logged fresh limits: the G ring catches up
+  });
+  child.on("error", (err) => {
+    clearTimeout(killer);
+    procs.delete(id);
+    runDone(id, { failed: true, error: "spawn codex failed: " + err.message, trimConsumed: false, unsent: true });
+  });
+}
+
 function runDone(id, extra) {
   towerSend(Object.assign({ type: "run-done", session: id }, extra));
 }
 
+// every process below pid, found through the parent links: codex starts its shell commands in their own
+// process groups, so killing the turn's group alone would leave them running
+function descendants(pid) {
+  let out = "";
+  try { out = require("child_process").execFileSync("ps", ["-A", "-o", "pid=,ppid="], { timeout: 5000 }).toString(); } catch (_) { return []; }
+  const kids = new Map();
+  for (const l of out.split("\n")) { const [c, p] = l.trim().split(/\s+/).map(Number); if (c && p) (kids.get(p) || kids.set(p, []).get(p)).push(c); }
+  const all = [], todo = [pid];
+  while (todo.length) for (const c of kids.get(todo.pop()) || []) { all.push(c); todo.push(c); }
+  return all;
+}
+const stopped = new Set(); // sessions whose running turn was ◼ interrupted
 function interrupt(id) {
   const child = procs.get(id);
   if (!child) return;
+  stopped.add(id);
+  const tree = descendants(child.pid);
   try { process.kill(-child.pid, "SIGTERM"); } catch (_) { try { child.kill("SIGTERM"); } catch (_) {} }
-  setTimeout(() => { if (procs.has(id)) { try { process.kill(-child.pid, "SIGKILL"); } catch (_) {} } }, 5000);
+  for (const p of tree) { try { process.kill(p, "SIGTERM"); } catch (_) {} }
+  setTimeout(() => {
+    if (procs.has(id)) { try { process.kill(-child.pid, "SIGKILL"); } catch (_) {} }
+    for (const p of tree) { try { process.kill(p, "SIGKILL"); } catch (_) {} }
+  }, 5000);
   addBox(id, "tool", "◼ interrupted", { synced: true, sys: true });
 }
 
@@ -706,7 +941,7 @@ function connect() {
         info: { platform: os.platform(), sessRoot: SESS_ROOT, roots: WHITELIST,
                 defaultModel: DEFAULT_MODEL, claudeVersion: CLAUDE_VERSION, tokens: TOKENS.length,
                 maxTurns: MAX_CONCURRENT_TURNS, activeToken: TOKENS.length ? tokenIdx + 1 : 0,
-                ctxtrim: 1,
+                ctxtrim: 1, codex: 1, codexVersion: CODEX_VERSION,  // codex: this crew can fly gpt-* planes
                 flying: [...procs.keys()],
                 pendingDone: OUTBOX.filter((x) => x.type === "run-done" && x.session).map((x) => x.session) } }));
     } catch (_) {}
@@ -744,6 +979,7 @@ function connect() {
 }
 
 log(`✈ airport ground crew '${HOST_NAME}' → ${SERVER}`);
+log(`codex ${CODEX_BIN} (for gpt-* planes)`);
 log(`state ${STATE_DIR} · claude ${CLAUDE_BIN} · default model '${DEFAULT_MODEL}' · auth ${TOKENS.length ? TOKENS.length + " oauth token(s), active #" + (tokenIdx + 1) : "ambient login"}`);
 log(`cwd whitelist: ${WHITELIST.join(" · ")} (others remap to ${SESS_ROOT}/<id>)`);
 connect();
