@@ -417,7 +417,7 @@ function routeRun(id, text, fail) {
   // lastToken = the account this turn flies on: the plane's pin, else the airfield's
   // sticky index (best guess at launch; run-done reports the real one, e.g. after failover)
   const nTok = Number(hostInfo.tokens) || 0, pin = Number(s.token) || 0;
-  const lastToken = nTok ? (pin >= 1 && pin <= nTok ? pin : Number(hostInfo.activeToken) || 1) : null;
+  const lastToken = nTok && !/^gpt-/.test(s.model || "") ? (pin >= 1 && pin <= nTok ? pin : Number(hostInfo.activeToken) || 1) : null;
   // runBoxKeys: exactly the boxes this turn carries — run-done marks only THESE synced
   // (a box queued/stowed mid-flight was never seen by the run and must survive)
   apply({ sessions: { [id]: { running: true, state: "processing", startedAt: Date.now(), lastError: null, lastToken,

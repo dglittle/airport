@@ -555,7 +555,9 @@ function codexCommand(c) {
   let m = /^\S*\/(?:ba|z)?sh -l?c '([\s\S]*)'$/.exec(c);
   if (m) return m[1].replace(/'\\''/g, "'");
   m = /^\S*\/(?:ba|z)?sh -l?c "([\s\S]*)"$/.exec(c);
-  return m ? m[1].replace(/\\(["\\$`])/g, "$1") : c;
+  if (m) return m[1].replace(/\\(["\\$`])/g, "$1");
+  m = /^\S*\/(?:ba|z)?sh -l?c (\S+)$/.exec(c);
+  return m ? m[1] : c;
 }
 // a limit hit's reset time, from this machine's newest codex limits reading
 function codexResetNote() {
