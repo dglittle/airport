@@ -27,7 +27,7 @@
 //   AIRPORT_CODEX_BIN      codex CLI for gpt-* planes (default /opt/homebrew/bin/codex or
 //                          /usr/local/bin/codex if present, else "codex" on PATH)
 //
-// gpt-* models (🪐 gpt-6-astra, ☀ gpt-5.6-sol) fly on the codex CLI instead of
+// gpt-* models (🪐 gpt-6.3-astra, ☀ gpt-6.2-sol, …) fly on the codex CLI instead of
 // claude, on this machine's ChatGPT login (~/.codex/auth.json): see runCodex().
 //
 // Auth to claude: up to two subscription oauth tokens in <state>/.env
@@ -476,7 +476,7 @@ function run(cmd, attempt = 0) {
 }
 
 // ---------- the codex runner: gpt-* planes (OpenAI models on this machine's ChatGPT login) ----------
-// One turn = `codex exec --json` (verified on codex-cli 0.153.4 and 0.157.1):
+// One turn = `codex exec --json` (verified on codex-cli 0.153.4, 0.157.1 and 0.177.4):
 //   • fresh thread: `codex exec … -C <cwd> -`; resume: `codex exec resume … <thread> -`; the prompt goes on stdin.
 //     No sandbox, no approvals (--dangerously-bypass-approvals-and-sandbox), like claude planes' permission mode.
 //   • the plane's system prompt (+ a short runner note) rides as `-c developer_instructions=…` on EVERY turn:
@@ -490,7 +490,14 @@ function run(cmd, attempt = 0) {
 // Cost is API-equivalent (the ChatGPT plan itself pays nothing per turn): $/M tokens in / cached in / out.
 // codex reports cached_input_tokens as a SUBSET of input_tokens; turn.completed usage is this turn only.
 const isCodexModel = (m) => /^gpt-/.test(String(m || ""));
-const CODEX_PRICES = { "gpt-6-astra": { in: 10, cached: 1, out: 50 }, "gpt-5.6-sol": { in: 5, cached: 0.5, out: 30 } };
+// OpenAI's standard tier, ≤272K input per request (developers.openai.com/api/docs/pricing, Dec 2026); a model
+// missing here gets cost null ($?) rather than a guess
+const CODEX_PRICES = {
+  "gpt-6.3-astra": { in: 8, cached: 0.4, out: 40 }, "gpt-6.2-astra": { in: 8, cached: 0.4, out: 40 },
+  "gpt-6-astra": { in: 10, cached: 1, out: 50 },
+  "gpt-6.2-sol": { in: 2, cached: 0.1, out: 10 }, "gpt-6.1-sol": { in: 2, cached: 0.1, out: 10 },
+  "gpt-6-sol": { in: 2, cached: 0.2, out: 10 }, "gpt-5.6-sol": { in: 5, cached: 0.5, out: 30 },
+};
 const CODEX_LIMIT_RE = /usage limit|rate.?limit|limit reached|hit your|quota|too many requests|\b429\b/i;
 const codexThreadFiles = new Map(); // thread id -> rollout file path
 
@@ -655,8 +662,8 @@ function runCodex(cmd, cwd, remapped, model) {
     const thread = acc.thread || (resumable ? thread0 : null);
     const calls = thread ? codexCalls(thread, acc.completed ? 0 : t0) : null;
     if (!acc.completed && calls) Object.assign(acc, { in: calls.in, cached: calls.cached, out: calls.out }); // ◼ / failed mid-turn
-    const p = CODEX_PRICES[model] || CODEX_PRICES["gpt-6-astra"];
-    const cost = ((acc.in - acc.cached) * p.in + acc.cached * p.cached + acc.out * p.out) / 1e6;
+    const p = CODEX_PRICES[model];
+    const cost = p ? Math.round(((acc.in - acc.cached) * p.in + acc.cached * p.cached + acc.out * p.out) / 10) / 1e5 : null;
     runDone(id, {
       // a failed fresh start that never got a thread keeps the old id (and dirty), so the next ⚡ rebuilds again
       claudeSessionId: thread || cmd.meta.claudeSessionId || null, sidHost: thread ? HOST_NAME : cmd.meta.sidHost || null,
@@ -666,13 +673,13 @@ function runCodex(cmd, cwd, remapped, model) {
       failed, token: null, synthed: !resumable && !!acc.thread, trimConsumed: !resumable && !!acc.thread,
       error: failed ? (limit ? "ChatGPT usage limit (codex, " + HOST_NAME + ")" : errText.slice(0, 200)) : null,
       stats: {
-        ms: Date.now() - t0, cost: acc.completed || acc.in ? cost : null, total: 0, model,
+        ms: Date.now() - t0, cost: cost != null && (acc.completed || acc.in) ? cost : null, total: 0, model,
         out: acc.out, in: Math.max(0, acc.in - acc.cached), cread: acc.cached, cwrite: 0,
         ctx: calls ? calls.ctx : 0,
       },
     });
     if (limit) reportCodexLimit(errText);
-    log(`codex turn done (${id}) failed=${failed} thread ${thread || "-"} turn $${cost.toFixed(4)} (API-equivalent)`);
+    log(`codex turn done (${id}) failed=${failed} thread ${thread || "-"} turn $${cost == null ? "?" : cost.toFixed(4)} (API-equivalent)`);
     setTimeout(reportCodex, 1000); // the run just logged fresh limits: the G ring catches up
   });
   child.on("error", (err) => {

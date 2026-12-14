@@ -1049,10 +1049,11 @@ const PLANES = ["🛩","✈️","🛫","🛬","🚁","🛸","🚀","🎈"];
 function iconUrl(id, s){ return s && s.iconV ? BASE + "/icon/" + encodeURIComponent(id) + ".png?v=" + s.iconV : null; }
 function iconImg(id, s, cls){ const u = iconUrl(id, s); return u ? `<img class="${cls}" src="${esc(u)}" alt="" draggable="false" onerror="this.remove()">` : ""; }
 function emojiFor(id, s){ if (s.emoji) return s.emoji; let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PLANES[h % PLANES.length]; }
-const MODELS = ["claude-fable-5-2","claude-fable-5-1","claude-opus-5-5","claude-sonnet-5-5","claude-haiku-5-5","gpt-6-astra","gpt-5.6-sol"];
+const MODELS = ["claude-fable-5-2","claude-fable-5-1","claude-opus-5-5","claude-sonnet-5-5","claude-haiku-5-5","gpt-6.3-astra","gpt-6.2-sol"];
 // gpt-* models fly on the codex CLI (OpenAI, the airfield's ChatGPT login) instead of claude
 const isGpt = (m) => /^gpt-/.test(String(m || ""));
-const GPT_NAMES = { "gpt-6-astra": "🪐 astra (gpt-6)", "gpt-5.6-sol": "☀ sol (gpt-5.6)" };
+const GPT_NAMES = { "gpt-6.3-astra": "🪐 astra 6.3", "gpt-6.2-sol": "☀ sol 6.2",   // older ones stay named for planes pinned to them
+  "gpt-6.2-astra": "🪐 astra 6.2", "gpt-6-astra": "🪐 astra 6", "gpt-6.1-sol": "☀ sol 6.1", "gpt-6-sol": "☀ sol 6", "gpt-5.6-sol": "☀ sol 5.6" };
 const modelLabel = (m) => GPT_NAMES[m] || String(m || "").replace("claude-", "");
 // a session pinned to a model that's no longer listed (retired, or set outside
 // the UI) keeps its own option — otherwise the select would silently show, and

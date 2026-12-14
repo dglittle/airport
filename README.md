@@ -239,10 +239,14 @@ lists and scratch pads that should live where the work lives.
 
 ## 🪐 gpt planes: OpenAI models through the codex CLI
 
-Pick **🪐 astra (gpt-6-astra)** or **☀ sol (gpt-5.6-sol)** as a plane's model
-and its turns fly on the [codex CLI](https://github.com/openai/codex) on the
+Pick **🪐 astra 6.3 (gpt-6.3-astra)** or **☀ sol 6.2 (gpt-6.2-sol)** as a
+plane's model and its turns fly on the [codex CLI](https://github.com/openai/codex) on the
 airfield's own ChatGPT login (`~/.codex/auth.json`), not on claude. Everything
 else (boxes, ⚡ / ◼ / ⏭ queue, files, terminal, flight plan) works the same.
+Which models a ChatGPT login can use depends on the codex version: `codex
+debug models` lists them (gpt-6.3-astra needs codex ≥ ~0.177), so keep the
+CLI current on every airfield. A plane set to an older model (gpt-6-astra,
+gpt-5.6-sol, …) keeps flying on it.
 
 - **A turn** is `codex exec --json` in the plane's cwd (or
   `codex exec resume <thread>`), prompt on stdin, with no sandbox and no
@@ -261,19 +265,22 @@ else (boxes, ⚡ / ◼ / ⏭ queue, files, terminal, flight plan) works the same
   ignored (`project_doc_max_bytes=0`), on = AGENTS.md, or CLAUDE.md when the
   cwd has no AGENTS.md. The memory and skills checkboxes don't apply.
 - **Cost** is API-equivalent (the ChatGPT plan itself pays nothing per turn):
-  astra $10 / $1 / $50, sol $5 / $0.50 / $30 per M tokens in / cached in / out
-  (codex's `cached_input_tokens` is a subset of `input_tokens`). The tower
+  OpenAI's standard API prices per M tokens in / cached in / out: astra 6.3
+  $8 / $0.40 / $40, sol 6.2 $2 / $0.10 / $10 (the older models are in
+  `CODEX_PRICES` in daemon.js; a model missing there shows `$?`). Codex's
+  `cached_input_tokens` is a subset of `input_tokens`. The tower
   keeps Σ per thread. The context number is the thread's last model call,
   read from codex's own log (`~/.codex/sessions/…/rollout-*-<thread>.jsonl`).
-  A short Q&A costs about $0.02 (sol) to $0.03 (astra); most of it is codex's
-  ~11k-token cached prefix.
+  Most of a short turn is codex's ~11k-token cached prefix.
 - **Rebuilds = a fresh codex thread.** A codex thread can't be edited, cut or
   branched in place, so wherever a claude plane would rebuild its transcript
   (✎ edited or deleted history, a ⇥ detour zap, a ⑂ fork's first turn, a move
   to another machine, a switch from a claude model) the next turn starts a
   FRESH thread whose first prompt carries the visible conversation as text
   (⟲ box; tool output and reasoning don't survive). Switching back to a claude
-  model rebuilds a claude transcript the usual way.
+  model rebuilds a claude transcript the usual way. Switching between two gpt
+  models keeps the same codex thread (codex adds a ⚠ note that the thread was
+  recorded on the other model).
 - **Claude planes only, for now:** ✂ auto-trim (the button is dimmed and the
   tower refuses it), and full-context ⑂ forks (a gpt plane's fork is always a
   text fork). Briefings, ⛽ pumps and ⏰ wakes work (a pump turn is a fresh
