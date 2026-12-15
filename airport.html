@@ -39,6 +39,7 @@
   header{ position:relative; }
   header #back{ font-size:20px; line-height:14px; font-weight:700; padding:2px 11px 3px; }
   header #back::after{ content:""; position:absolute; left:0; top:0; bottom:0; width:64px; }
+  header #unreadbtn{ position:relative; z-index:1; }   /* above ‹'s wide tap area, which reaches under it */
   header button{
     background:transparent; border:1px solid var(--rule); color:var(--muted);
     border-radius:7px; padding:3px 7px; font-size:13px; cursor:pointer; flex:0 0 auto;
