@@ -4186,7 +4186,7 @@ function renderFileView(){
   if (st.editing && d) {
     if (!d.ok || d.binary || d.truncated) {
       st.editing = false;
-      hint(!d.ok ? "read failed — can't edit" : d.binary ? "binary — can't edit" : "truncated at 512k — edit disabled");
+      hint(!d.ok ? "read failed — can't edit" : d.binary ? "binary — can't edit" : "truncated at 5 MB — edit disabled");
     } else return renderEditor(fv, st, d);
   }
   const auto = fileFmt(st.sel);
@@ -4198,7 +4198,7 @@ function renderFileView(){
   else if (d.binary) body = `<div class="fvnote">binary · ${fmtSize(d.size)}</div>`;
   else if (fmt === "html") body = fileUrl(st.sel) ? `<iframe class="fvframe" sandbox="allow-scripts allow-popups" src="${esc(fileUrl(st.sel))}"></iframe>` : `<iframe class="fvframe" sandbox="allow-scripts"></iframe>`;
   else if (fmt === "md") body = `<div class="text md">${mdHtml(d.text || "")}</div>`;
-  else body = `<pre class="fvpre">${esc(d.text || "")}</pre>` + (d.truncated ? `<div class="fvnote">truncated at 512k of ${fmtSize(d.size)}</div>` : "");
+  else body = `<pre class="fvpre">${esc(d.text || "")}</pre>` + (d.truncated ? `<div class="fvnote">truncated at 5 MB of ${fmtSize(d.size)}</div>` : "");
   fv.innerHTML = `
     <div class="fvhead">${phBack()}<span class="fvpath">${esc(st.sel)}</span><span class="fvsize">${d && d.size != null ? fmtSize(d.size) : ""}</span>
       ${auto === "img" ? "" : `<button id="fvfmt">${fmt}</button>`}${d && d.ok && !d.binary && auto !== "img" ? `<button id="fvedit" title="edit">✎</button>` : ""}<button id="fvref" title="reload">↻</button>${fileUrl(st.sel) ? `<a class="fvopen" href="${esc(fileUrl(st.sel))}" target="_blank" rel="noreferrer" title="open full screen in its own tab (images, CSS and links work)">↗</a>` : ""}</div>

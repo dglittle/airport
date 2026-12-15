@@ -344,8 +344,8 @@ function servePlaneFile(req, res, url) {
     const ext = (rel.split(".").pop() || "").toLowerCase(), type = SERVE_MIME[ext] || (m.mime || "application/octet-stream");
     let body;
     if (m.b64) body = Buffer.from(m.b64, "base64");
-    else if (m.text != null) body = Buffer.from(m.text + (m.truncated ? "\n<!-- airport: truncated at 512 KB -->" : ""), "utf8");
-    else return fail(415, "airport can't serve this file yet (binary, or an image over 2 MB) · " + (m.size || 0) + " bytes");
+    else if (m.text != null) body = Buffer.from(m.text + (m.truncated ? "\n<!-- airport: truncated (text files are served up to 5 MB) -->" : ""), "utf8");
+    else return fail(413, "too big for airport to serve (files up to 20 MB) · " + (m.size || 0) + " bytes");
     res.writeHead(200, { "Content-Type": type + (/^text\/|json|xml|javascript/.test(type) ? "; charset=utf-8" : ""), "Content-Length": body.length,
       "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
       "Content-Security-Policy": "sandbox allow-scripts allow-popups allow-forms allow-modals" });
@@ -353,7 +353,7 @@ function servePlaneFile(req, res, url) {
   };
   fsWaiters.set(reqId, { readyState: 1, send: (str) => { try { finish(JSON.parse(str)); } catch (_) { finish(null); } } });
   setTimeout(() => finish(null), 30000);
-  try { host.send(JSON.stringify({ type: "fs", reqId, session: id, cwd: s.cwd || "", op: "read", rel })); } catch (_) { finish(null); }
+  try { host.send(JSON.stringify({ type: "fs", reqId, session: id, cwd: s.cwd || "", op: "read", rel, raw: true })); } catch (_) { finish(null); }
 }
 const trimWaiters = new Map(); // reqId -> {ws, session, op}
 
@@ -1611,7 +1611,7 @@ wss.on("connection", (ws, req) => {
       if (!host) return bounce("ground crew offline");
       fsWaiters.set(m.reqId, ws);
       setTimeout(() => fsWaiters.delete(m.reqId), 30000);
-      try { host.send(JSON.stringify({ type: "fs", reqId: m.reqId, session: m.session, cwd: s.cwd || "", op: m.op, rel: m.rel || "", text: m.text, b64: m.b64, ifAbsent: m.ifAbsent, sub: m.sub, hash: m.hash })); }
+      try { host.send(JSON.stringify({ type: "fs", reqId: m.reqId, session: m.session, cwd: s.cwd || "", op: m.op, rel: m.rel || "", text: m.text, b64: m.b64, ifAbsent: m.ifAbsent, sub: m.sub, hash: m.hash })); }   // (no raw: the viewer only previews images)
       catch (_) { fsWaiters.delete(m.reqId); bounce("host send failed"); }
       return;
     }

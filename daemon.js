@@ -805,6 +805,7 @@ function gitOp(cmd) {
 }
 
 // ---------- fs ops (rooted at the session's effective cwd) ----------
+const READ_TEXT_CAP = 5 * 1024 * 1024, READ_BIN_CAP = 20 * 1024 * 1024;
 const IMG_EXT = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", ico: "image/x-icon" };
 function fsSafe(id, cwdRaw, rel) {
   const root = effectiveCwd(id, cwdRaw).cwd;
@@ -832,12 +833,13 @@ function fsOp(cmd) {
       if (!st.isFile()) throw new Error("not a file");
       const buf = fs.readFileSync(p);
       const mime = IMG_EXT[(path.extname(p).slice(1) || "").toLowerCase()];
+      // read limits (Dec-15: ×10, from 512 KB / 2 MB): text up to READ_TEXT_CAP, images up to READ_BIN_CAP as base64;
+      // cmd.raw (the tower's /p/ file links) also gets other binaries (.glb, .wasm, audio…) up to READ_BIN_CAP
       if (buf.subarray(0, 8192).includes(0) || mime) {
         res.binary = true; res.size = st.size;
-        // small images travel as base64 so the viewer can show them through the relay
-        if (mime && st.size <= 2 * 1024 * 1024) { res.b64 = buf.toString("base64"); res.mime = mime; }
+        if ((mime || cmd.raw) && st.size <= READ_BIN_CAP) { res.b64 = buf.toString("base64"); if (mime) res.mime = mime; }
       } else {
-        const CAP = 512 * 1024;
+        const CAP = READ_TEXT_CAP;
         res.text = buf.toString("utf8", 0, Math.min(buf.length, CAP));
         res.size = st.size; res.truncated = buf.length > CAP;
       }
