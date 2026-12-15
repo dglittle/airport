@@ -39,7 +39,8 @@ sailing, auth, and two-account failover). Airport takes the best of both.
   and relays runs/interrupts/file-ops down to the right machine.
 - **Ground crew** (`daemon.js`) — one bare-bones daemon per machine. Dials OUT
   to the tower (laptops behind NAT need no inbound port), spawns
-  `claude -p --resume` turns, streams events back as box patches, and does
+  `claude -p --resume` turns (detached, under `runner.js`, so restarting the
+  daemon doesn't touch them), streams events back as box patches, and does
   ✂ auto-trim on the transcripts it holds (`ctxtrim.js`). Generic by
   design: point it at a tower, give it a name, done.
 - **UI** (`airport.html`) — the tarmac. Served by the tower at `/`.
@@ -594,6 +595,7 @@ The doc:
     x, y,                       // fractions of the apron square
     indent,                     // current detour depth — new boxes get depth stamped from this
     state, running, startedAt,  // ready | processing | offline
+    turnSeen, doneTurns,        // replay guards for detached turns: "turn#n" of the newest box taken · the last 4 landed turn ids
     claudeSessionId, sidHost, dirty,
     sidRunner,                  // "codex" = claudeSessionId is a codex thread (a 🪐 gpt plane's); absent = a claude transcript
     trim,                       // pending ✂ tail-trim: {text: first zapped turn's prompt}
@@ -625,8 +627,24 @@ The doc:
   unreachable, a daemon queues its boxes and run-done messages in an outbox,
   and on reconnect it reports which turns are still flying. The tower keeps a
   silent daemon's running planes in limbo for 90 s before declaring those
-  turns lost. A *daemon* restart still kills its running turns (they're its
-  children).
+  turns lost.
+- **Daemon restarts don't lose turns either** (kill, crash, `launchctl
+  kickstart -k`, a deploy). Each turn runs under `runner.js`, started detached
+  (its own session and process group), which writes the CLI's output to
+  `~/.airport/turns/<turn id>/out.jsonl` and its exit status to `exit.json`
+  (with `meta.json`: the plane, the run's command and settings; `err.log`;
+  `stopped` after ◼). The daemon tails that file. A new daemon scans the
+  folder, re-reads each turn from the top, and keeps tailing the ones still
+  flying, or lands the ones that ended while no daemon was up (account
+  failover included), then reports them as flying / pendingDone like the
+  outbox does. Replays can't duplicate anything: each of a turn's boxes
+  carries `{turn, n}` and the tower drops the n's it already has
+  (`turnSeen`), and run-done carries the turn id, so the tower ignores a
+  repeat (`doneTurns`) and sends `run-done-ack`, which deletes the folder.
+  Folders that never get an ack (an older tower) go after a day, or oldest
+  first past 1 GB. ◼ signals the runner's process group (plus everything below
+  it). A restart within the 90 s limbo is invisible to the planes; deploy a
+  tower change before a daemon change that relies on it.
 - No remirror endpoint yet (corral had one): if a registered session keeps
   talking outside airport, the mirror falls behind — re-register to catch up.
 

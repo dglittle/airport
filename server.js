@@ -296,14 +296,14 @@ function nextKey(s) {
   const last = keys.length ? parseInt(keys[keys.length - 1].slice(1), 10) : 0;
   return "m" + String(last + 1).padStart(6, "0");
 }
-function addBox(id, role, text, extra) {
+function addBox(id, role, text, extra, more) {
   const s = sess(id);
   if (!s) return null;
   const key = nextKey(s);
   const box = Object.assign({ role, text, ts: Date.now() }, extra || {});
   const d = Number(s.indent) || 0;             // detour depth: every new box —
   if (d && box.depth == null) box.depth = d;   // user, ai, tool — rides at the session's current level
-  apply({ sessions: { [id]: { messages: { [key]: box } } } });
+  apply({ sessions: { [id]: Object.assign({ messages: { [key]: box } }, more) } });
   if (role === "user") recentSoon();
   return key;
 }
@@ -1443,6 +1443,7 @@ wss.on("connection", (ws, req) => {
             addBox(id, "tool", "✗ ground crew restarted mid-turn — this run was lost (work already on disk is kept; ⚡ to continue)", { synced: true, err: true });
         }
         apply(patch);
+        try { ws.send(JSON.stringify({ type: "hello", acks: 1 })); } catch (_) {} // this tower acks run-done (by turn id)
         setTimeout(() => kickQueues(m.host), 1000); // parked queues on this airfield can fly again
       } else if (m.role === "browser" && (ws._who = authAs(m.pass, ip, (ws._ao = { seen: true, claim: true, name: m.name })))) {
         authed = true; ws._role = "browser";
@@ -1482,7 +1483,18 @@ wss.on("connection", (ws, req) => {
     if (m.type === "addbox" && typeof m.session === "string" && typeof m.text === "string") {
       const role = ws._role === "host" ? String(m.role || "ai") : "user";
       if (!["user", "ai", "tool"].includes(role)) return;
-      addBox(m.session, role, m.text.slice(0, 64 * 1024), m.extra && typeof m.extra === "object" ? m.extra : {});
+      // a turn's own boxes carry {turn, n}: a restarted crew re-reads the turn from the top, so drop
+      // the n's this plane already has (s.turnSeen = "turn#n") and anything from a turn that landed
+      let more;
+      if (ws._role === "host" && typeof m.turn === "string" && Number.isInteger(m.n)) {
+        const s = sess(m.session);
+        if (!s) return;
+        if (String(s.doneTurns || "").split(",").includes(m.turn)) return;
+        const [st, sn] = String(s.turnSeen || "").split("#");
+        if (st === m.turn && m.n <= Number(sn)) return;
+        more = { turnSeen: m.turn + "#" + m.n };
+      }
+      addBox(m.session, role, m.text.slice(0, 64 * 1024), m.extra && typeof m.extra === "object" ? m.extra : {}, more);
       return;
     }
     // ⏭ queue: flying → stow the box marked queued (auto-runs when the turn lands
@@ -1517,7 +1529,11 @@ wss.on("connection", (ws, req) => {
     if (m.type === "codex" && ws._role === "host") { takeCodexUsage(m.data, ws._host); return; }
     if (m.type === "run-done" && ws._role === "host" && typeof m.session === "string") {
       const s = sess(m.session);
-      if (!s) return;
+      // a turn's run-done carries its id: ack it (the crew then deletes the turn's folder), and a repeat
+      // (resent after a crew restart, or a lost ack) is only acked again
+      const ack = () => { if (typeof m.turn === "string") { try { ws.send(JSON.stringify({ type: "run-done-ack", session: m.session, turn: m.turn })); } catch (_) {} } };
+      if (!s) return ack();
+      if (typeof m.turn === "string" && String(s.doneTurns || "").split(",").includes(m.turn)) return ack();
       // sweep: the transcript now reflects the boxes this run CARRIED (runBoxKeys).
       // Unsynced user boxes added mid-flight (⏭ queue, ＋ box) were never seen by the
       // run: they stay pending, and since the run kept appending ai/tool boxes after
@@ -1586,11 +1602,13 @@ wss.on("connection", (ws, req) => {
       }
       patch.lastError = m.failed ? String(m.error || "failed") : null;
       patch.runBoxKeys = null;
+      if (typeof m.turn === "string") { patch.doneTurns = [m.turn].concat(String(s.doneTurns || "").split(",").filter(Boolean)).slice(0, 4).join(","); patch.turnSeen = null; }
       // queued boxes fly next only after a clean landing; a failed/◼ interrupted
       // turn holds them (still marked ⏭ queued) until you ⚡
       patch.queueWait = queuedLeft && m.failed ? "held — the last turn " + (s.stopping ? "was stopped" : "failed") + "; ⚡ sends the queue" : null;
       patch.stopping = null;
       apply({ sessions: { [m.session]: patch } });
+      ack();
       recentSoon();
       if (queuedLeft && !m.failed) setImmediate(() => autoRun(m.session));
       setImmediate(() => kickQueues(s.host)); // a slot freed on this airfield

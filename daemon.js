@@ -10,9 +10,14 @@
 //        also how a session MOVES between machines: one cold rebuild, then
 //        cache-hot here.
 //   ← {type:"interrupt", session}          SIGTERM the run's process group
+//   ← {type:"run-done-ack", turn}          the tower has the turn's run-done: its folder goes
+//   ← {type:"hello", acks}                 resend any run-done it hasn't acked
 //   ← {type:"fs", reqId, session, cwd, op:list|read|write, rel, text, ifAbsent}
 //   ← {type:"ctxtrim", reqId, session, op:plan|apply|undo, …}   ✂ auto-trim (ctxtrim.js)
-//   → {type:"addbox"|"run-done"|"fs-res", …}
+//   → {type:"addbox"|"run-done"|"fs-res", …}   (a turn's boxes carry {turn, n}; its run-done carries turn)
+//
+// Turns run DETACHED under runner.js and write to <state>/turns/<turn id>/, so restarting this crew
+// mid-turn is safe: the next crew picks them up (see "running turns" below).
 //
 // Config (env, or KEY=VALUE lines in <state>/.env):
 //   AIRPORT_SERVER         tower URL, e.g. wss://tower.example:7800 (or ws:// / http://)
@@ -280,8 +285,161 @@ function ctxTrimOp(m) {
   towerSend(res);
 }
 
-// ---------- running turns ----------
-const procs = new Map(); // session id -> ChildProcess
+// ---------- running turns: detached, so a crew restart doesn't touch them ----------
+// Each turn runs under runner.js, started detached (its own session + process group), which writes
+// the CLI's stdout to <state>/turns/<turn id>/out.jsonl and its exit to exit.json. The crew TAILS
+// that file and turns each event into boxes, as it once did from a pipe. meta.json holds what the
+// crew needs to finish the turn (session, kind, ctx: the run's command and settings), so a NEW crew
+// can pick it up: on start it scans the folder, re-reads each turn from byte 0 (the handlers rebuild
+// their state; every box carries {turn, n}, and the tower drops the n's it already has) and either
+// keeps tailing (still flying) or finishes it (it landed while no crew was up). run-done carries the
+// turn id too: the tower ignores a repeat, acks it, and the ack deletes the folder.
+const TURNS_DIR = path.join(STATE_DIR, "turns");
+fs.mkdirSync(TURNS_DIR, { recursive: true, mode: 0o700 }); // prompts + output: private
+const RUNNER = path.join(__dirname, "runner.js");
+const procs = new Map();   // session id -> live turn {tid, id, dir, meta, pid, …}
+const unacked = new Map(); // turn id -> run-done message the tower hasn't acked yet
+const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (_) { return null; } };
+function writeJson(f, o) { fs.writeFileSync(f + ".tmp", JSON.stringify(o)); fs.renameSync(f + ".tmp", f); }
+const TID_RE = /^[0-9a-z]+-[0-9a-f]{8}$/;
+function rmTurn(tid) { if (TID_RE.test(String(tid || ""))) { try { fs.rmSync(path.join(TURNS_DIR, tid), { recursive: true, force: true }); } catch (_) {} } }
+
+// start a turn: spawn.json + meta.json first, then the runner; a failover retry names the failed
+// attempt as `prev`, which goes once the new one is on disk (a crew that dies in between finds both,
+// and the scan drops any turn another one names as prev)
+function launchTurn(id, kind, ctx, sp, env, stdinText, prev) {
+  const tid = Date.now().toString(36) + "-" + require("crypto").randomBytes(4).toString("hex");
+  const dir = path.join(TURNS_DIR, tid);
+  fs.mkdirSync(dir);
+  writeJson(path.join(dir, "spawn.json"), sp);
+  if (stdinText != null) fs.writeFileSync(path.join(dir, "stdin.txt"), stdinText);
+  const meta = { session: id, kind, ctx, start: Date.now(), prev: prev || null };
+  writeJson(path.join(dir, "meta.json"), meta);
+  const r = spawn(process.execPath, [RUNNER, dir], { cwd: sp.cwd, env, detached: true, stdio: "ignore" });
+  r.on("error", () => {});
+  r.unref();
+  if (!r.pid) { rmTurn(tid); throw new Error("turn runner didn't start"); }
+  meta.pid = r.pid;
+  writeJson(path.join(dir, "meta.json"), meta);
+  if (prev) rmTurn(prev);
+  return attachTurn(tid, meta);
+}
+
+function attachTurn(tid, meta) {
+  const dir = path.join(TURNS_DIR, tid);
+  const t = { tid, id: meta.session, dir, meta, pid: meta.pid || null, fd: null, off: 0, rest: "", n: 0, ticks: 0,
+    dec: new (require("string_decoder").StringDecoder)("utf8") };
+  // boxes from the turn's own output: numbered, so a replay after a crew restart can't duplicate them
+  t.box = (role, text, extra) => towerSend({ type: "addbox", session: t.id, role, text, extra: extra || {}, turn: tid, n: ++t.n });
+  t.done = (extra) => {
+    const msg = Object.assign({ type: "run-done", session: t.id, turn: tid }, extra);
+    unacked.set(tid, msg);
+    towerSend(msg);
+  };
+  t.h = (meta.kind === "codex" ? codexTurn : claudeTurn)(t);
+  procs.set(t.id, t);
+  const left = TURN_TIMEOUT_MS > 0 ? Math.max(0, meta.start + TURN_TIMEOUT_MS - Date.now()) : 0;
+  t.killer = TURN_TIMEOUT_MS > 0
+    ? setTimeout(() => { log(`turn timeout (${t.id})`); if (t.pid) { try { process.kill(-t.pid, "SIGTERM"); } catch (_) {} } }, left)
+    : null;
+  t.timer = setInterval(() => tickTurn(t), 250);
+  tickTurn(t);
+  return t;
+}
+
+// read what's new in out.jsonl; whole lines go to the handler (final: the unterminated tail too)
+function readTurn(t, final) {
+  if (t.fd == null) { try { t.fd = fs.openSync(path.join(t.dir, "out.jsonl"), "r"); } catch (_) { return; } }
+  const size = fs.fstatSync(t.fd).size;
+  if (size <= t.off && !final) return;
+  const buf = Buffer.alloc(Math.min(Math.max(size - t.off, 1), 1 << 20));
+  let got;
+  while ((got = fs.readSync(t.fd, buf, 0, buf.length, t.off)) > 0) {
+    t.off += got;
+    t.rest += t.dec.write(buf.subarray(0, got));
+    let nl;
+    while ((nl = t.rest.indexOf("\n")) >= 0) {
+      const line = t.rest.slice(0, nl); t.rest = t.rest.slice(nl + 1);
+      let ev; try { ev = JSON.parse(line); } catch (_) { continue; }
+      t.h.line(ev);
+    }
+  }
+  if (final && t.rest.trim()) { let ev; try { ev = JSON.parse(t.rest); } catch (_) {} t.rest = ""; if (ev) t.h.line(ev); }
+}
+
+const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+function pidIs(pid, needle) { // pid alive AND still the process we think (pids get reused)
+  if (!pid || !pidAlive(pid)) return false;
+  try { return require("child_process").execFileSync("ps", ["-o", "command=", "-p", String(pid)], { timeout: 5000 }).toString().includes(needle); }
+  catch (_) { return false; }
+}
+// the runner, or (if something killed the runner alone) the CLI it started, is still going
+function turnAlive(t) {
+  if (!t.pid) { const p = readJson(path.join(t.dir, "pids.json")); if (p) t.pid = p.runner; }
+  if (!t.pid) return Date.now() - t.meta.start < 30_000; // the runner's pid isn't on disk yet
+  if (pidIs(t.pid, t.dir)) return true;
+  const p = readJson(path.join(t.dir, "pids.json")), sp = readJson(path.join(t.dir, "spawn.json"));
+  return !!(p && sp && pidIs(p.child, path.basename(sp.bin)));
+}
+
+function tickTurn(t) {
+  if (procs.get(t.id) !== t) return;
+  try { readTurn(t, false); } catch (e) { log(`turn ${t.tid} read: ${e.message}`); }
+  let x = readJson(path.join(t.dir, "exit.json"));
+  if (!x && ++t.ticks % 20 === 1 && !turnAlive(t)) // every ~5 s: a runner that died without exit.json
+    x = readJson(path.join(t.dir, "exit.json")) || { code: null, signal: null, lost: true, at: Date.now() };
+  if (!x) return;
+  try { readTurn(t, true); } catch (_) {}
+  clearInterval(t.timer); clearTimeout(t.killer);
+  try { if (t.fd != null) fs.closeSync(t.fd); } catch (_) {}
+  procs.delete(t.id);
+  let stderr = "";
+  try { stderr = fs.readFileSync(path.join(t.dir, "err.log"), "utf8").slice(-4000); } catch (_) {}
+  t.stopped = fs.existsSync(path.join(t.dir, "stopped"));
+  t.h.exit(x, stderr);
+}
+const exitText = (x) => x.lost ? "turn runner lost" : x.signal ? "killed by " + x.signal : "exited " + x.code;
+
+// crew start: pick up every turn a previous crew left (flying → reattach; landed → finish now)
+function scanTurns() {
+  let names = [];
+  try { names = fs.readdirSync(TURNS_DIR).filter((n) => TID_RE.test(n)).sort(); } catch (_) {}
+  const metas = new Map();
+  for (const n of names) {
+    const m = readJson(path.join(TURNS_DIR, n, "meta.json"));
+    if (m && m.session) metas.set(n, m);
+    else { let age = 0; try { age = Date.now() - fs.statSync(path.join(TURNS_DIR, n)).mtimeMs; } catch (_) {} if (age > 3600e3) rmTurn(n); }
+  }
+  for (const m of [...metas.values()]) if (m.prev && metas.has(m.prev)) { rmTurn(m.prev); metas.delete(m.prev); } // a retried attempt
+  let flying = 0, landed = 0;
+  for (const [tid, m] of metas) {
+    if (procs.has(m.session)) { log(`turn ${tid} (${m.session}): another turn of this plane is live — dropped`); rmTurn(tid); continue; }
+    const t = attachTurn(tid, m);
+    if (procs.get(m.session) === t) flying++; else landed++;
+  }
+  if (flying || landed) log(`turns picked up from the last crew: ${flying} still flying, ${landed} landed meanwhile`);
+}
+
+// disk cap: acked turns are deleted at once; this catches the rest (an old tower that doesn't ack,
+// a lost ack): landed turns after a day, and the oldest landed ones while the folder is over 1 GB
+function pruneTurns() {
+  const done = [];
+  let total = 0;
+  for (const n of (() => { try { return fs.readdirSync(TURNS_DIR); } catch (_) { return []; } })()) {
+    if (!TID_RE.test(n)) continue;
+    const dir = path.join(TURNS_DIR, n);
+    let size = 0; for (const f of ["out.jsonl", "err.log", "meta.json", "stdin.txt"]) { try { size += fs.statSync(path.join(dir, f)).size; } catch (_) {} }
+    total += size;
+    let st = null; try { st = fs.statSync(path.join(dir, "exit.json")); } catch (_) {}
+    if (st && ![...procs.values()].some((t) => t.tid === n)) done.push({ n, size, at: st.mtimeMs });
+  }
+  done.sort((a, b) => a.at - b.at);
+  for (const d of done) {
+    if (d.at > Date.now() - 86400e3 && total <= 1e9) break;
+    rmTurn(d.n); unacked.delete(d.n); total -= d.size;
+  }
+}
+setInterval(pruneTurns, 3600e3).unref();
 
 function addBox(id, role, text, extra) {
   towerSend({ type: "addbox", session: id, role, text, extra: extra || {} });
@@ -311,7 +469,6 @@ function failRun(id, error) {
 function run(cmd, attempt = 0) {
   const id = cmd.session;
   if (procs.has(id)) { failRun(id, "already running here"); return; }
-  stopped.delete(id);
   // cap: the tower sends the per-airfield value (UI-adjustable); env is the fallback
   const cap = Math.max(1, Number(cmd.cap) || MAX_CONCURRENT_TURNS);
   if (procs.size >= cap) { failRun(id, "ground crew busy (turn cap " + cap + ")"); return; }
@@ -380,10 +537,6 @@ function run(cmd, attempt = 0) {
   const tok = TOKENS[tokUsed] || null;
   if (tok) env.CLAUDE_CODE_OAUTH_TOKEN = tok;
 
-  let child;
-  try { child = spawn(CLAUDE_BIN, args, { cwd, detached: true, env, stdio: ["ignore", "pipe", "pipe"] }); }
-  catch (e) { failRun(id, "spawn: " + e.message); return; }
-  procs.set(id, child);
   if (trimmed && attempt === 0)
     addBox(id, "tool", `✂ zapped tail cut off the transcript in place (${trimmed} record(s)) — warm resume, real history kept`, { synced: true, sys: true });
   if (synthed && attempt === 0)
@@ -392,38 +545,39 @@ function run(cmd, attempt = 0) {
       : "⟲ transcript rebuilt from boxes (fresh cache prefix)")
       + (trimErr ? `\n(✂ tail-trim fell back: ${trimErr})` : "")
       + (remapped ? `\n🧭 hangar here: ${cwd} (stored cwd doesn't fit this machine)` : ""), { synced: true, sys: true });
+  // everything the landing needs rides in meta.json (ctx), so a later crew can land it too
+  const ctx = { cmd, attempt, model, sid, forking, synthed, trimConsumed, tokUsed, pin, hasTok: !!tok };
+  try { launchTurn(id, "claude", ctx, { bin: CLAUDE_BIN, args, cwd }, env, null, cmd.prevTurn || null); }
+  catch (e) { runDone(id, { failed: true, error: "spawn failed: " + e.message, synthed, trimConsumed, unsent: true }); }
+}
 
-  const killer = TURN_TIMEOUT_MS > 0
-    ? setTimeout(() => { log(`turn timeout (${id})`); try { process.kill(-child.pid, "SIGTERM"); } catch (_) {} }, TURN_TIMEOUT_MS)
-    : null;
-  let buf = "", stderr = "", finalResult = null, lastMsgUsage = null;
-  child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-4000); });
-  child.stdout.on("data", (d) => {
-    buf += d;
-    let nl;
-    while ((nl = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
-      let ev; try { ev = JSON.parse(line); } catch (_) { continue; }
-      if (ev.type === "assistant") {
-        if (ev.message?.usage) lastMsgUsage = ev.message.usage; // ctx size = LAST call, not the run's sum
-        for (const c of ev.message?.content || []) {
-          if (c.type === "text" && c.text?.trim()) addBox(id, "ai", c.text, { synced: true });
-          if (c.type === "tool_use") addBox(id, "tool", ctxtrim.toolUseBoxText(c), { synced: true });
+// a claude turn's stream-json → boxes; its exit → failover retry or run-done
+function claudeTurn(t) {
+  const id = t.id, { cmd, attempt, model, sid, forking, synthed, trimConsumed, tokUsed, pin, hasTok } = t.meta.ctx;
+  let finalResult = null, lastMsgUsage = null;
+  const line = (ev) => {
+    if (ev.type === "assistant") {
+      if (ev.message?.usage) lastMsgUsage = ev.message.usage; // ctx size = LAST call, not the run's sum
+      for (const c of ev.message?.content || []) {
+        if (c.type === "text" && c.text?.trim()) t.box("ai", c.text, { synced: true });
+        if (c.type === "tool_use") t.box("tool", ctxtrim.toolUseBoxText(c), { synced: true });
+      }
+    } else if (ev.type === "user") {
+      for (const c of ev.message?.content || []) {
+        if (c.type === "tool_result") {
+          const r = ctxtrim.toolResultBoxText(c);
+          if (r) t.box("tool", r, { synced: true, result: true });
         }
-      } else if (ev.type === "user") {
-        for (const c of ev.message?.content || []) {
-          if (c.type === "tool_result") {
-            const t = ctxtrim.toolResultBoxText(c);
-            if (t) addBox(id, "tool", t, { synced: true, result: true });
-          }
-        }
-      } else if (ev.type === "result") finalResult = ev;
+      }
+    } else if (ev.type === "result") finalResult = ev;
+  };
+
+  const exit = (x, stderr) => {
+    if (x.error) { // the CLI never started
+      t.done({ failed: true, error: "spawn failed: " + x.error, synthed, trimConsumed, unsent: true });
+      return;
     }
-  });
-
-  child.on("close", (code) => {
-    clearTimeout(killer);
-    procs.delete(id);
+    const code = x.code;
     const failed = (code !== 0 && !finalResult) || finalResult?.is_error ||
       (finalResult?.subtype && finalResult.subtype !== "success");
     // account failover: allowance/auth smell → flip token, retry once
@@ -436,23 +590,24 @@ function run(cmd, attempt = 0) {
         towerSend({ type: "update", patch: { hosts: { [HOST_NAME]: { activeToken: tokenIdx + 1 } } } });
       }
       log(`(${id}) allowance/auth failure on token #${tokUsed + 1} — retrying on #${next + 1}${pin ? " (this turn only; plane pins #" + pin + ")" : ""}`);
-      addBox(id, "tool", `(account allowance hit on t${tokUsed + 1} — retrying this turn on t${next + 1}${pin ? "; the plane stays pinned to t" + pin : ""})`, { synced: true, sys: true });
+      t.box("tool", `(account allowance hit on t${tokUsed + 1} — retrying this turn on t${next + 1}${pin ? "; the plane stays pinned to t" + pin : ""})`, { synced: true, sys: true });
       // retry resumes the SAME sid — the failed turn added nothing worth keeping.
       // trim/synth already happened on attempt 0: don't redo, but keep reporting it
-      run({ ...cmd, useTok: next, trim: null, trimSpent: trimConsumed, priorSynthed: synthed || cmd.priorSynthed,
+      run({ ...cmd, useTok: next, trim: null, trimSpent: trimConsumed, priorSynthed: synthed || cmd.priorSynthed, prevTurn: t.tid,
             meta: { ...cmd.meta, claudeSessionId: sid, sidHost: HOST_NAME, dirty: false } }, 1);
+      rmTurn(t.tid); // (already gone if the retry launched; a retry that bounced sent its own run-done)
       return;
     }
     if (failed)
-      addBox(id, "tool", "✗ " + (finalResult?.result || finalResult?.subtype || ("claude exited " + code)) + (stderr ? "\n" + stderr.slice(0, 500) : ""), { synced: true, err: true });
+      t.box("tool", "✗ " + (finalResult?.result || finalResult?.subtype || ("claude " + exitText(x))) + (stderr ? "\n" + stderr.slice(0, 500) : ""), { synced: true, err: true });
     const u = finalResult?.usage;
-    runDone(id, {
+    t.done({
       // normal runs keep sid; a SUCCESSFUL --fork-session run gets the CLI-minted new
       // id from the result (a failed fork keeps the parent sid so the retry re-branches)
       claudeSessionId: (forking && !failed && finalResult?.session_id) ? finalResult.session_id : sid,
-      sidHost: HOST_NAME, failed: !!failed, token: tok ? tokUsed + 1 : null,
+      sidHost: HOST_NAME, failed: !!failed, token: hasTok ? tokUsed + 1 : null,
       synthed: synthed || !!cmd.priorSynthed, trimConsumed,
-      error: failed ? String(finalResult?.subtype || ("exit " + code)) : null,
+      error: failed ? String(finalResult?.subtype || (x.lost ? "turn runner lost" : "exit " + code)) : null,
       stats: {
         // per-invocation numbers only (duration_api_ms / total_cost_usd are cumulative on --resume)
         ms: finalResult?.duration_ms || 0,
@@ -467,12 +622,8 @@ function run(cmd, attempt = 0) {
       },
     });
     { const tc = turnCost(model, u); log(`turn done (${id}) failed=${!!failed} turn $${tc == null ? "?" : tc.toFixed(4)} (transcript total $${finalResult?.total_cost_usd || "?"})`); }
-  });
-  child.on("error", (err) => {
-    clearTimeout(killer);
-    procs.delete(id);
-    runDone(id, { failed: true, error: "spawn failed: " + err.message, synthed, trimConsumed, unsent: true });
-  });
+  };
+  return { line, exit };
 }
 
 // ---------- the codex runner: gpt-* planes (OpenAI models on this machine's ChatGPT login) ----------
@@ -597,66 +748,57 @@ function runCodex(cmd, cwd, remapped, model) {
 
   const env = { ...process.env };
   delete env.CODEX_API_KEY; delete env.OPENAI_API_KEY; // the ChatGPT login only — never bill an API key by accident
-  let child;
-  try { child = spawn(CODEX_BIN, args, { cwd, detached: true, env, stdio: ["pipe", "pipe", "pipe"] }); }
-  catch (e) { failRun(id, "spawn codex: " + e.message); return; }
-  procs.set(id, child);
-  child.stdin.on("error", () => {});
-  child.stdin.end(hist + cmd.prompt);
   if (fresh)
     addBox(id, "tool", (cmd.meta.sidHost && cmd.meta.sidHost !== HOST_NAME && thread0
       ? `🛬 plane flew to ${HOST_NAME} — fresh codex thread here`
       : "⟲ fresh codex thread") + " (the visible conversation goes in as text: one cold read)"
       + (remapped ? `\n🧭 hangar here: ${cwd} (stored cwd doesn't fit this machine)` : ""), { synced: true, sys: true });
+  // the prompt goes in on stdin (stdin.txt, through the runner)
+  const ctx = { meta: { claudeSessionId: cmd.meta.claudeSessionId, sidHost: cmd.meta.sidHost, sidRunner: cmd.meta.sidRunner },
+    model, resumable, thread0 };
+  try { launchTurn(id, "codex", ctx, { bin: CODEX_BIN, args, cwd }, env, hist + cmd.prompt, null); }
+  catch (e) { runDone(id, { failed: true, error: "spawn codex failed: " + e.message, trimConsumed: false, unsent: true }); }
+}
 
-  const killer = TURN_TIMEOUT_MS > 0
-    ? setTimeout(() => { log(`turn timeout (${id})`); try { process.kill(-child.pid, "SIGTERM"); } catch (_) {} }, TURN_TIMEOUT_MS)
-    : null;
+// a codex turn's --json events → boxes; its exit → run-done
+function codexTurn(t) {
+  const id = t.id, t0 = t.meta.start, { meta, model, resumable, thread0 } = t.meta.ctx;
   const acc = { thread: null, in: 0, cached: 0, out: 0, completed: false, err: "" };
-  let buf = "", stderr = "";
-  const tool = (name, input) => addBox(id, "tool", ctxtrim.toolUseBoxText({ name, input }), { synced: true });
-  const result = (t) => addBox(id, "tool", t.length > 1500 ? t.slice(0, 1500) + `\n… [${t.length} chars]` : t, { synced: true, result: true });
-  child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-4000); });
-  child.stdout.on("data", (d) => {
-    buf += d;
-    let nl;
-    while ((nl = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
-      let ev; try { ev = JSON.parse(line); } catch (_) { continue; }
-      const it = ev.item || {};
-      if (ev.type === "thread.started" && ev.thread_id) acc.thread = ev.thread_id;
-      else if (ev.type === "item.started" && it.type === "command_execution") tool("Bash", { command: codexCommand(it.command) });
-      else if (ev.type === "item.completed") {
-        if (it.type === "agent_message" && String(it.text || "").trim()) addBox(id, "ai", it.text, { synced: true });
-        else if (it.type === "command_execution") {
-          const out = String(it.aggregated_output || "").trim(), code = it.exit_code;
-          if (out || (code != null && code !== 0)) result(out + (code != null && code !== 0 ? (out ? "\n" : "") + `(exit ${code})` : ""));
-        } else if (it.type === "file_change") {
-          // ▸ Write / ▸ Edit with file_path first: the page's ✈ landed card picks these up
-          for (const c of it.changes || []) tool(c.kind === "add" ? "Write" : c.kind === "delete" ? "Delete" : "Edit", { file_path: c.path });
-          if (it.status && it.status !== "completed") result("(patch " + it.status + ")");
-        } else if (it.type === "web_search") tool("WebSearch", { query: it.query || "" });
-        else if (it.type === "mcp_tool_call") tool("mcp:" + (it.server || "?") + "." + (it.tool || "?"), it.arguments || {});
-        else if (it.type === "error" && it.message) addBox(id, "tool", "⚠ " + it.message, { synced: true, sys: true });
-      } else if (ev.type === "turn.completed") {
-        const u = ev.usage || {};
-        acc.completed = true;
-        acc.in += u.input_tokens || 0; acc.cached += u.cached_input_tokens || 0; acc.out += u.output_tokens || 0;
-      } else if (ev.type === "turn.failed") acc.err = (ev.error && (ev.error.message || String(ev.error))) || "turn failed";
-      else if (ev.type === "error" && ev.message) acc.err = acc.err || String(ev.message);
-    }
-  });
+  const tool = (name, input) => t.box("tool", ctxtrim.toolUseBoxText({ name, input }), { synced: true });
+  const result = (s) => t.box("tool", s.length > 1500 ? s.slice(0, 1500) + `\n… [${s.length} chars]` : s, { synced: true, result: true });
+  const line = (ev) => {
+    const it = ev.item || {};
+    if (ev.type === "thread.started" && ev.thread_id) acc.thread = ev.thread_id;
+    else if (ev.type === "item.started" && it.type === "command_execution") tool("Bash", { command: codexCommand(it.command) });
+    else if (ev.type === "item.completed") {
+      if (it.type === "agent_message" && String(it.text || "").trim()) t.box("ai", it.text, { synced: true });
+      else if (it.type === "command_execution") {
+        const out = String(it.aggregated_output || "").trim(), code = it.exit_code;
+        if (out || (code != null && code !== 0)) result(out + (code != null && code !== 0 ? (out ? "\n" : "") + `(exit ${code})` : ""));
+      } else if (it.type === "file_change") {
+        // ▸ Write / ▸ Edit with file_path first: the page's ✈ landed card picks these up
+        for (const c of it.changes || []) tool(c.kind === "add" ? "Write" : c.kind === "delete" ? "Delete" : "Edit", { file_path: c.path });
+        if (it.status && it.status !== "completed") result("(patch " + it.status + ")");
+      } else if (it.type === "web_search") tool("WebSearch", { query: it.query || "" });
+      else if (it.type === "mcp_tool_call") tool("mcp:" + (it.server || "?") + "." + (it.tool || "?"), it.arguments || {});
+      else if (it.type === "error" && it.message) t.box("tool", "⚠ " + it.message, { synced: true, sys: true });
+    } else if (ev.type === "turn.completed") {
+      const u = ev.usage || {};
+      acc.completed = true;
+      acc.in += u.input_tokens || 0; acc.cached += u.cached_input_tokens || 0; acc.out += u.output_tokens || 0;
+    } else if (ev.type === "turn.failed") acc.err = (ev.error && (ev.error.message || String(ev.error))) || "turn failed";
+    else if (ev.type === "error" && ev.message) acc.err = acc.err || String(ev.message);
+  };
 
-  child.on("close", (code) => {
-    clearTimeout(killer);
-    procs.delete(id);
-    const wasStopped = stopped.delete(id);
+  const exit = (x, stderr) => {
+    if (x.error) { t.done({ failed: true, error: "spawn codex failed: " + x.error, trimConsumed: false, unsent: true }); return; }
+    const code = x.code, wasStopped = t.stopped;
     const failed = code !== 0 || !acc.completed || wasStopped;
     // codex prints some refusals (usage limit, auth) only on stderr
-    const errText = wasStopped ? "interrupted" : acc.err || stderr.trim().split("\n").filter((l) => /error|limit|denied|auth/i.test(l)).pop() || (code == null ? "stopped" : "codex exited " + code);
+    const errText = wasStopped ? "interrupted" : acc.err || stderr.trim().split("\n").filter((l) => /error|limit|denied|auth/i.test(l)).pop() || (code == null && !x.lost ? "stopped" : "codex " + exitText(x));
     const limit = failed && CODEX_LIMIT_RE.test(errText + " " + stderr);
     if (failed && !wasStopped) // (◼ already said so)
-      addBox(id, "tool", limit
+      t.box("tool", limit
         ? `✗ ChatGPT usage limit hit on ${HOST_NAME}: ${errText}\ncodex has one ChatGPT login per machine, so there's no failover: wait for the reset, fly this plane from another machine, or switch it to a Claude model.${codexResetNote()}`
         : "✗ " + errText + (stderr && !acc.err ? "\n" + stderr.slice(-500) : ""), { synced: true, err: true });
     const thread = acc.thread || (resumable ? thread0 : null);
@@ -664,16 +806,16 @@ function runCodex(cmd, cwd, remapped, model) {
     if (!acc.completed && calls) Object.assign(acc, { in: calls.in, cached: calls.cached, out: calls.out }); // ◼ / failed mid-turn
     const p = CODEX_PRICES[model];
     const cost = p ? Math.round(((acc.in - acc.cached) * p.in + acc.cached * p.cached + acc.out * p.out) / 10) / 1e5 : null;
-    runDone(id, {
+    t.done({
       // a failed fresh start that never got a thread keeps the old id (and dirty), so the next ⚡ rebuilds again
-      claudeSessionId: thread || cmd.meta.claudeSessionId || null, sidHost: thread ? HOST_NAME : cmd.meta.sidHost || null,
-      runner: thread ? "codex" : cmd.meta.sidRunner || null,
+      claudeSessionId: thread || meta.claudeSessionId || null, sidHost: thread ? HOST_NAME : meta.sidHost || null,
+      runner: thread ? "codex" : meta.sidRunner || null,
       // any NEW thread reconciles edited history / a pending zap / a fork (its first prompt was the visible text)
       unsent: failed && !acc.in && !acc.out, // no model call happened: the prompt boxes stay pending for the next ⚡
       failed, token: null, synthed: !resumable && !!acc.thread, trimConsumed: !resumable && !!acc.thread,
       error: failed ? (limit ? "ChatGPT usage limit (codex, " + HOST_NAME + ")" : errText.slice(0, 200)) : null,
       stats: {
-        ms: Date.now() - t0, cost: cost != null && (acc.completed || acc.in) ? cost : null, total: 0, model,
+        ms: (x.at || Date.now()) - t0, cost: cost != null && (acc.completed || acc.in) ? cost : null, total: 0, model,
         out: acc.out, in: Math.max(0, acc.in - acc.cached), cread: acc.cached, cwrite: 0,
         ctx: calls ? calls.ctx : 0,
       },
@@ -681,12 +823,8 @@ function runCodex(cmd, cwd, remapped, model) {
     if (limit) reportCodexLimit(errText);
     log(`codex turn done (${id}) failed=${failed} thread ${thread || "-"} turn $${cost == null ? "?" : cost.toFixed(4)} (API-equivalent)`);
     setTimeout(reportCodex, 1000); // the run just logged fresh limits: the G ring catches up
-  });
-  child.on("error", (err) => {
-    clearTimeout(killer);
-    procs.delete(id);
-    runDone(id, { failed: true, error: "spawn codex failed: " + err.message, trimConsumed: false, unsent: true });
-  });
+  };
+  return { line, exit };
 }
 
 function runDone(id, extra) {
@@ -704,17 +842,19 @@ function descendants(pid) {
   while (todo.length) for (const c of kids.get(todo.pop()) || []) { all.push(c); todo.push(c); }
   return all;
 }
-const stopped = new Set(); // sessions whose running turn was ◼ interrupted
+// ◼ the turn's runner leads its process group: signal the group (the runner ignores SIGTERM and records
+// how the CLI ended; a marker file tells whichever crew lands the turn that it was stopped)
 function interrupt(id) {
-  const child = procs.get(id);
-  if (!child) return;
-  stopped.add(id);
-  const tree = descendants(child.pid);
-  try { process.kill(-child.pid, "SIGTERM"); } catch (_) { try { child.kill("SIGTERM"); } catch (_) {} }
-  for (const p of tree) { try { process.kill(p, "SIGTERM"); } catch (_) {} }
+  const t = procs.get(id);
+  if (!t) return;
+  try { fs.writeFileSync(path.join(t.dir, "stopped"), ""); } catch (_) {}
+  if (!t.pid) { const p = readJson(path.join(t.dir, "pids.json")); if (p) t.pid = p.runner; }
+  const pid = t.pid, kids = pid ? descendants(pid) : [];
+  if (pid) { try { process.kill(-pid, "SIGTERM"); } catch (_) {} }
+  for (const p of kids) { try { process.kill(p, "SIGTERM"); } catch (_) {} }
   setTimeout(() => {
-    if (procs.has(id)) { try { process.kill(-child.pid, "SIGKILL"); } catch (_) {} }
-    for (const p of tree) { try { process.kill(p, "SIGKILL"); } catch (_) {} }
+    if (pid && procs.get(id) === t) { try { process.kill(-pid, "SIGKILL"); } catch (_) {} }
+    for (const p of kids) { try { process.kill(p, "SIGKILL"); } catch (_) {} }
   }, 5000);
   addBox(id, "tool", "◼ interrupted", { synced: true, sys: true });
 }
@@ -954,7 +1094,8 @@ function connect() {
                 maxTurns: MAX_CONCURRENT_TURNS, activeToken: TOKENS.length ? tokenIdx + 1 : 0,
                 ctxtrim: 1, codex: 1, codexVersion: CODEX_VERSION,  // codex: this crew can fly gpt-* planes
                 flying: [...procs.keys()],
-                pendingDone: OUTBOX.filter((x) => x.type === "run-done" && x.session).map((x) => x.session) } }));
+                pendingDone: [...new Set(OUTBOX.filter((x) => x.type === "run-done" && x.session).map((x) => x.session)
+                  .concat([...unacked.values()].map((x) => x.session)))] } }));
     } catch (_) {}
     flushOutbox(ws);
     codexSent = ""; setTimeout(reportCodex, 2000);
@@ -974,6 +1115,10 @@ function connect() {
       else if (m.action === "kill") termKill(m.termId);
       return;
     }
+    // a tower that acks run-done (and drops repeats): the ack ends the turn's folder; on hello, resend
+    // any run-done it never acked (it may have died before handling it — a repeat is harmless)
+    if (m.type === "run-done-ack" && m.turn) { unacked.delete(m.turn); rmTurn(m.turn); return; }
+    if (m.type === "hello" && m.acks) { for (const x of unacked.values()) if (!OUTBOX.some((o) => o.s.includes(`"turn":"${x.turn}"`) && o.type === "run-done")) towerSend(x); return; }
     if (m.type === "auth-failed") { log("tower rejected the pass — check AIRPORT_PASS"); }
   });
   ws.addEventListener("close", () => {
@@ -993,6 +1138,8 @@ log(`✈ airport ground crew '${HOST_NAME}' → ${SERVER}`);
 log(`codex ${CODEX_BIN} (for gpt-* planes)`);
 log(`state ${STATE_DIR} · claude ${CLAUDE_BIN} · default model '${DEFAULT_MODEL}' · auth ${TOKENS.length ? TOKENS.length + " oauth token(s), active #" + (tokenIdx + 1) : "ambient login"}`);
 log(`cwd whitelist: ${WHITELIST.join(" · ")} (others remap to ${SESS_ROOT}/<id>)`);
+scanTurns(); // before dialing: the auth then reports them (flying, or landed → run-done waiting in the outbox)
+pruneTurns();
 connect();
 setInterval(() => {
   const up = towerWs && towerWs.readyState === 1;
