@@ -54,7 +54,11 @@ sizes, just bigger on the big screen. Your spatial memory transfers exactly.
 
 Drag to park, tap to board. Badges: amber pulse = flying (turn running), green
 ring = cache-hot (ran within the 1h prompt-cache TTL), purple dot = landed
-since you last looked, dimmed = its machine is offline. Drag on empty tarmac
+since you last looked, dimmed = its machine is offline. ✉ mark unread, like
+Gmail: in a plane, the ✉ by ‹ goes back to the tarmac and leaves its purple
+dot on; on the tarmac, long-press a tile (phone) or right-click it (laptop) to
+flip the dot (unread ⇄ read, without opening it). The mark syncs to every
+device and stays until you open the plane again. Drag on empty tarmac
 to rubber-band select several planes; dragging any selected plane moves the
 whole group.
 
@@ -595,7 +599,8 @@ The doc:
     trim,                       // pending ✂ tail-trim: {text: first zapped turn's prompt}
     ctxTrim, ctxEst, ctxTrimming, // ✂ auto-trim: the last trim, undoable until a turn runs {at, backup, size, mtimeMs, before, keys…}
                                 //   · totalTokens is an estimate · a trim is in progress
-    seenAt, lastRunEndedAt, hotUntil, turns, lastCost, lastMs, costTotal, totalTokens, lastError,
+    seenAt, markedUnread,       // last opened · ✉ marked unread by hand (cleared when next opened)
+    lastRunEndedAt, hotUntil, turns, lastCost, lastMs, costTotal, totalTokens, lastError,
     token, lastToken,           // pinned account (1|2, absent = sticky failover) · the one it last flew on
     queueWait,                  // why a ⏭ queue is waiting / held
     pumpText,                   // ⛽ pump message (absent = not a pump plane)

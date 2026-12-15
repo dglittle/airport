@@ -80,7 +80,7 @@
     display:flex; flex-direction:column; align-items:center; justify-content:center;
     gap:calc(var(--S)*0.003); padding:calc(var(--S)*0.006);
     text-align:center; cursor:pointer;
-    -webkit-user-select:none; user-select:none; touch-action:none; -webkit-tap-highlight-color:transparent;
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; touch-action:none; -webkit-tap-highlight-color:transparent;
     transition:border-color .2s, box-shadow .2s;
   }
   /* 📝 a note is a manila card: blue rules, a red margin line, its own text written ON the rules. No ring
@@ -751,6 +751,7 @@
 <body>
   <header id="hdr">
     <button id="back" style="display:none">‹</button>
+    <button id="unreadbtn" style="display:none" title="✉ mark unread: back to the tarmac, with the purple dot left on">✉</button>
     <img id="hdr-icon" alt="">
     <b id="hdr-title">✈ airport</b>
     <span id="badges"></span>
@@ -1039,6 +1040,7 @@ function fmtFly(ms){
 // ^ MUST return a real boolean: classList.toggle(cls, undefined) is a FLIP, not "off" —
 // undefined leaked here and made never-flown planes blink green on render parity (7/18)
 function isUnread(s){
+  if (s.markedUnread) return true;   // ✉ marked unread by hand: stays until the plane is opened again
   if (s.kind === "note") return (s.editedAt || 0) > (s.seenAt || 0);  // edited on another device
   if (s.kind === "ember") return ((s.em && s.em.ended) || 0) > (s.seenAt || 0);   // finished since you looked
   return !s.running && s.lastRunEndedAt && s.lastRunEndedAt > (s.seenAt || 0);
@@ -1097,7 +1099,7 @@ function connect(){
       if (!placeRestored) {
         placeRestored = true;
         const pn = place().plane;
-        if (!view && pn && sessions()[pn]) openSession(pn);
+        if (!view && pn && sessions()[pn]) openSession(pn, true);
       }
       return;
     }
@@ -1168,14 +1170,16 @@ setInterval(checkPageVer, 5000);
 
 // ---------- header / views ----------
 $("back").addEventListener("click", () => closeSession());
+$("unreadbtn").addEventListener("click", () => { const id = view; closeSession(); if (!view && sessions()[id]) markUnread(id, true); });
 $("gear").addEventListener("click", () => serverSheet());
 
-function openSession(id){
+// restore = the page came back to the plane it had open (a reload), not you opening it: a ✉ mark stays
+function openSession(id, restore){
   if (view !== id) closeTerm();
   view = id; editing = null; confirming = null;
   needPlane(id);
   placePut(p => { p.plane = id; });
-  patch({ sessions: { [id]: { seenAt: Date.now() } } });
+  patch({ sessions: { [id]: restore || !sess(id).markedUnread ? { seenAt: Date.now() } : { seenAt: Date.now(), markedUnread: null } } });
   loadDraft(id);
   render();
   const rel = (place().files || {})[id];
@@ -1193,8 +1197,14 @@ function closeSession(){
   view = null; render();
 }
 
+// ✉ mark unread / read, like Gmail. The mark is in the shared doc, so every device shows the dot; only
+// opening the plane (closing it doesn't count) clears it. Read = drop the mark and the plane's new output too.
+function markUnread(id, on){
+  patch({ sessions: { [id]: on ? { markedUnread: Date.now() } : { markedUnread: null, seenAt: Date.now() } } });
+}
 function render(){
   if (view && !sessions()[view]) view = null; // deleted under us
+  $("unreadbtn").style.display = view ? "block" : "none";
   renderGauge();
   view ? renderSession() : renderTarmac();
 }
@@ -1693,10 +1703,12 @@ function clampY(y){ return Math.max(DISC/2 + 0.015, Math.min(1 - DISC/2 - 0.015 
 // the name line under each tile, as a fraction of the apron (≥10px text on small aprons)
 function NAME_H(){ return APRON_S ? Math.max(0.03, 17 / APRON_S) : 0.03; }
 function planeEl(id){ return $("apron").querySelector(`.plane[data-id="${CSS.escape(id)}"]`); }
+function flipUnread(id){ const s = sess(id); if (s && Object.keys(s).length) markUnread(id, !isUnread(s)); }
 function wirePlane(el){
   el.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     e.stopPropagation();   // not a rubber band
+    if (e.button > 0) return;   // right-click: the contextmenu below
     el.setPointerCapture(e.pointerId);
     const id = el.dataset.id;
     // grabbing a selected plane carries the whole selection; any other plane flies solo
@@ -1705,12 +1717,24 @@ function wirePlane(el){
     for (const gid of ids) { const g = planeEl(gid); if (g) group.set(gid, { el: g, ox: parseFloat(g.style.left), oy: parseFloat(g.style.top) }); }
     dragState = { el, id, sx: e.clientX, sy: e.clientY, group, moved: false,
                   toggle: e.metaKey || e.ctrlKey || e.shiftKey };
+    // ✉ long-press a tile (held still ~½ s) flips its purple dot: mark unread / mark read
+    if (e.pointerType !== "mouse") dragState.lp = setTimeout(() => {
+      if (!dragState || dragState.el !== el || dragState.moved) return;
+      dragState.held = true;
+      if (navigator.vibrate) try { navigator.vibrate(15); } catch (_) {}
+      flipUnread(id);
+    }, 500);
+  });
+  el.addEventListener("contextmenu", (e) => {   // right-click = the same flip (and no browser menu on a long-press)
+    e.preventDefault();
+    if (!dragState) flipUnread(el.dataset.id);   // a press in progress (touch long-press, mac ctrl-click) has its own path
   });
   el.addEventListener("pointermove", (e) => {
     if (!dragState || dragState.el !== el) return;
     let dx = e.clientX - dragState.sx, dy = e.clientY - dragState.sy;
     if (!dragState.moved && Math.hypot(dx, dy) < 8) return;
-    dragState.moved = true;
+    if (dragState.held) return;   // a long-press already flipped the dot: lifting off shouldn't drag
+    dragState.moved = true; clearTimeout(dragState.lp);
     // clamp the group as a block: the move stops when ANY member hits an edge
     const S = APRON_S, lo = (DISC/2 + 0.015) * S, hi = (1 - DISC/2 - 0.015) * S, hiY = hi - NAME_H() * S;
     for (const g of dragState.group.values()) {
@@ -1725,8 +1749,9 @@ function wirePlane(el){
   });
   el.addEventListener("pointerup", () => {
     if (!dragState || dragState.el !== el) return;
-    const d = dragState; dragState = null;
+    const d = dragState; dragState = null; clearTimeout(d.lp);
     for (const g of d.group.values()) g.el.classList.remove("dragging");
+    if (d.held) return renderTarmac();   // ✉ long-press: the dot flipped (the held tile skipped that render), don't open
     if (d.moved) {
       const S = APRON_S, mp = {};
       for (const [gid, g] of d.group) mp[gid] = { x: clampX(parseFloat(g.el.style.left) / S), y: clampY(parseFloat(g.el.style.top) / S) };
@@ -1738,6 +1763,7 @@ function wirePlane(el){
   });
   el.addEventListener("pointercancel", () => {
     if (dragState?.el !== el) return;
+    clearTimeout(dragState.lp);
     for (const g of dragState.group.values()) g.el.classList.remove("dragging");
     dragState = null; renderTarmac();
   });
