@@ -596,6 +596,7 @@ The doc:
     indent,                     // current detour depth — new boxes get depth stamped from this
     state, running, startedAt,  // ready | processing | offline
     turnSeen, doneTurns,        // replay guards for detached turns: "turn#n" of the newest box taken · the last 4 landed turn ids
+    runId, runBoxKeys, stopOnReturn, // the current run's id + the boxes it carries · ◼ while its crew was away: interrupt that run when it's back
     claudeSessionId, sidHost, dirty,
     sidRunner,                  // "codex" = claudeSessionId is a codex thread (a 🪐 gpt plane's); absent = a claude transcript
     trim,                       // pending ✂ tail-trim: {text: first zapped turn's prompt}
@@ -625,9 +626,21 @@ The doc:
   supersedes the first.
 - **Tower restarts and network blips don't lose turns.** While the tower is
   unreachable, a daemon queues its boxes and run-done messages in an outbox,
-  and on reconnect it reports which turns are still flying. The tower keeps a
-  silent daemon's running planes in limbo for 90 s before declaring those
-  turns lost.
+  and on reconnect it reports which turns are still flying.
+- **A machine that sleeps or drops off mid-turn doesn't lose the turn.** The
+  tower never gives up on a silent daemon's running planes: they stay flying
+  (shown offline), with one ⏸ note after 90 s. Messages sent meanwhile ⏭ queue,
+  as for any flying plane. When the daemon is back and reports the turn still
+  flying, the plane carries on (even if the tower had marked it landed), and
+  the queue goes when it lands. ◼ while the daemon is away lands the plane on
+  the tower at once; if the turn turns out to be still flying when the daemon
+  is back, the tower interrupts it then (its output still lands). The tower
+  likewise interrupts a turn left flying on a machine the plane has since moved
+  away from. Every run carries a run id and the keys of the boxes it sends
+  (`runId`, echoed in run-done), so a run-done marks exactly its own run's
+  boxes, and one from an earlier run lands only those. If a daemon is asked to
+  fly a plane it's still flying, it answers `run-busy` (not a failed run-done):
+  the tower marks the plane flying again and turns the message into ⏭ queued.
 - **Daemon restarts don't lose turns either** (kill, crash, `launchctl
   kickstart -k`, a deploy). Each turn runs under `runner.js`, started detached
   (its own session and process group), which writes the CLI's output to
@@ -643,8 +656,7 @@ The doc:
   repeat (`doneTurns`) and sends `run-done-ack`, which deletes the folder.
   Folders that never get an ack (an older tower) go after a day, or oldest
   first past 1 GB. ◼ signals the runner's process group (plus everything below
-  it). A restart within the 90 s limbo is invisible to the planes; deploy a
-  tower change before a daemon change that relies on it.
+  it). Deploy a tower change before a daemon change that relies on it.
 - No remirror endpoint yet (corral had one): if a registered session keeps
   talking outside airport, the mirror falls behind — re-register to catch up.
 

@@ -14,7 +14,9 @@
 //   ← {type:"hello", acks}                 resend any run-done it hasn't acked
 //   ← {type:"fs", reqId, session, cwd, op:list|read|write, rel, text, ifAbsent}
 //   ← {type:"ctxtrim", reqId, session, op:plan|apply|undo, …}   ✂ auto-trim (ctxtrim.js)
-//   → {type:"addbox"|"run-done"|"fs-res", …}   (a turn's boxes carry {turn, n}; its run-done carries turn)
+//   → {type:"addbox"|"run-done"|"fs-res", …}   (a turn's boxes carry {turn, n}; its run-done carries turn,
+//        plus the run's rid + boxKeys from the run command)
+//   → {type:"run-busy", session, rid, flyingRid, flyingBoxKeys, flyingSince}   asked to fly a plane still flying here
 //
 // Turns run DETACHED under runner.js and write to <state>/turns/<turn id>/, so restarting this crew
 // mid-turn is safe: the next crew picks them up (see "running turns" below).
@@ -332,7 +334,7 @@ function attachTurn(tid, meta) {
   // boxes from the turn's own output: numbered, so a replay after a crew restart can't duplicate them
   t.box = (role, text, extra) => towerSend({ type: "addbox", session: t.id, role, text, extra: extra || {}, turn: tid, n: ++t.n });
   t.done = (extra) => {
-    const msg = Object.assign({ type: "run-done", session: t.id, turn: tid }, extra);
+    const msg = Object.assign({ type: "run-done", session: t.id, turn: tid }, meta.ctx.ref || {}, extra);
     unacked.set(tid, msg);
     towerSend(msg);
   };
@@ -461,24 +463,36 @@ function effectiveCwd(id, cwdRaw) {
   return { cwd: fs.realpathSync(fallback), remapped: true };
 }
 
-function failRun(id, error) {
-  addBox(id, "tool", "✗ " + error, { synced: true, err: true });
-  runDone(id, { failed: true, error, unsent: true }); // bounced before the CLI ran: the prompt boxes stay pending
+// the tower's run id + the prompt boxes that run carries (it sent them): every run-done of that run echoes
+// them, so it lands exactly that run's boxes, whatever the tower has done since (see the tower's run-done)
+const runRef = (cmd) => ({ rid: cmd.rid || null, boxKeys: Array.isArray(cmd.boxKeys) ? cmd.boxKeys : null });
+function failRun(cmd, error) {
+  addBox(cmd.session, "tool", "✗ " + error, { synced: true, err: true });
+  runDone(cmd, { failed: true, error, unsent: true }); // bounced before the CLI ran: the prompt boxes stay pending
 }
 
 function run(cmd, attempt = 0) {
   const id = cmd.session;
-  if (procs.has(id)) { failRun(id, "already running here"); return; }
+  // a turn of this plane is still flying here (the tower lost track of it: e.g. this machine slept through
+  // its limbo): no run-done — that would land the flying turn's plane — but run-busy, so the tower marks
+  // the plane flying again and keeps this message ⏭ queued for when the turn lands
+  if (procs.has(id)) {
+    const t = procs.get(id), ref = t.meta.ctx.ref || {};
+    log(`(${id}) run refused: a turn is still flying here — told the tower (its message waits as queued)`);
+    towerSend({ type: "run-busy", session: id, rid: cmd.rid || null, flyingRid: ref.rid || null,
+      flyingBoxKeys: ref.boxKeys || null, flyingSince: t.meta.start });
+    return;
+  }
   // cap: the tower sends the per-airfield value (UI-adjustable); env is the fallback
   const cap = Math.max(1, Number(cmd.cap) || MAX_CONCURRENT_TURNS);
-  if (procs.size >= cap) { failRun(id, "ground crew busy (turn cap " + cap + ")"); return; }
+  if (procs.size >= cap) { failRun(cmd, "ground crew busy (turn cap " + cap + ")"); return; }
   if (!TOKENS.length && process.env.ANTHROPIC_API_KEY && !isCodexModel(cmd.meta.model)) {
-    failRun(id, "ANTHROPIC_API_KEY is set and no oauth tokens configured — that would bill cash, not the plan"); return;
+    failRun(cmd, "ANTHROPIC_API_KEY is set and no oauth tokens configured — that would bill cash, not the plan"); return;
   }
 
   let cwd, remapped;
   try { ({ cwd, remapped } = effectiveCwd(id, cmd.meta.cwd)); }
-  catch (e) { failRun(id, "cwd: " + e.message); return; }
+  catch (e) { failRun(cmd, "cwd: " + e.message); return; }
 
   const model = cmd.meta.model || DEFAULT_MODEL;
   if (isCodexModel(model)) { runCodex(cmd, cwd, remapped, model); return; }
@@ -498,7 +512,7 @@ function run(cmd, attempt = 0) {
   if (!resumable || trimErr) {
     if ((cmd.history || []).length) {
       try { resumeSid = synthTranscript(cwd, model, cmd.history); synthed = true; }
-      catch (e) { runDone(id, { failed: true, error: "synthesis failed: " + e.message, unsent: true }); return; }
+      catch (e) { runDone(cmd, { failed: true, error: "synthesis failed: " + e.message, unsent: true }); return; }
     } else resumeSid = null;
   }
   // the tower drops its trim marker once the transcript no longer needs it —
@@ -546,9 +560,9 @@ function run(cmd, attempt = 0) {
       + (trimErr ? `\n(✂ tail-trim fell back: ${trimErr})` : "")
       + (remapped ? `\n🧭 hangar here: ${cwd} (stored cwd doesn't fit this machine)` : ""), { synced: true, sys: true });
   // everything the landing needs rides in meta.json (ctx), so a later crew can land it too
-  const ctx = { cmd, attempt, model, sid, forking, synthed, trimConsumed, tokUsed, pin, hasTok: !!tok };
+  const ctx = { cmd, attempt, model, sid, forking, synthed, trimConsumed, tokUsed, pin, hasTok: !!tok, ref: runRef(cmd) };
   try { launchTurn(id, "claude", ctx, { bin: CLAUDE_BIN, args, cwd }, env, null, cmd.prevTurn || null); }
-  catch (e) { runDone(id, { failed: true, error: "spawn failed: " + e.message, synthed, trimConsumed, unsent: true }); }
+  catch (e) { runDone(cmd, { failed: true, error: "spawn failed: " + e.message, synthed, trimConsumed, unsent: true }); }
 }
 
 // a claude turn's stream-json → boxes; its exit → failover retry or run-done
@@ -732,7 +746,7 @@ function reportCodexLimit(text) {
 
 function runCodex(cmd, cwd, remapped, model) {
   const id = cmd.session, t0 = Date.now();
-  if (!CODEX_VERSION && !fs.existsSync(CODEX_BIN)) { failRun(id, `no codex CLI on ${HOST_NAME} (looked for ${CODEX_BIN}; set AIRPORT_CODEX_BIN)`); return; }
+  if (!CODEX_VERSION && !fs.existsSync(CODEX_BIN)) { failRun(cmd, `no codex CLI on ${HOST_NAME} (looked for ${CODEX_BIN}; set AIRPORT_CODEX_BIN)`); return; }
   const thread0 = cmd.meta.sidRunner === "codex" ? cmd.meta.claudeSessionId : null;
   const resumable = !!(thread0 && !cmd.meta.dirty && cmd.meta.sidHost === HOST_NAME && !cmd.meta.forkNext &&
     !(cmd.trim && cmd.trim.text) && codexRollout(thread0));
@@ -755,9 +769,9 @@ function runCodex(cmd, cwd, remapped, model) {
       + (remapped ? `\n🧭 hangar here: ${cwd} (stored cwd doesn't fit this machine)` : ""), { synced: true, sys: true });
   // the prompt goes in on stdin (stdin.txt, through the runner)
   const ctx = { meta: { claudeSessionId: cmd.meta.claudeSessionId, sidHost: cmd.meta.sidHost, sidRunner: cmd.meta.sidRunner },
-    model, resumable, thread0 };
+    model, resumable, thread0, ref: runRef(cmd) };
   try { launchTurn(id, "codex", ctx, { bin: CODEX_BIN, args, cwd }, env, hist + cmd.prompt, null); }
-  catch (e) { runDone(id, { failed: true, error: "spawn codex failed: " + e.message, trimConsumed: false, unsent: true }); }
+  catch (e) { runDone(cmd, { failed: true, error: "spawn codex failed: " + e.message, trimConsumed: false, unsent: true }); }
 }
 
 // a codex turn's --json events → boxes; its exit → run-done
@@ -827,8 +841,8 @@ function codexTurn(t) {
   return { line, exit };
 }
 
-function runDone(id, extra) {
-  towerSend(Object.assign({ type: "run-done", session: id }, extra));
+function runDone(cmd, extra) {
+  towerSend(Object.assign({ type: "run-done", session: cmd.session }, runRef(cmd), extra));
 }
 
 // every process below pid, found through the parent links: codex starts its shell commands in their own

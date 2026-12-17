@@ -145,10 +145,12 @@ try {
 } catch (_) {}
 shelf_merge(doc, { sessions: {}, hosts: {} }); // ensure shape
 // ---- limbo: a ground crew we can't hear from may still be flying its turns ----
-// (tower restart, network blip). Its running planes go "offline but still running" for
-// LIMBO_MS; if the crew reconnects it reports which turns are still flying (kept flying)
-// and which finished meanwhile (their run-done arrives from its outbox). Silence past the
-// grace = the turns are presumed lost (the old behavior, now just delayed).
+// (tower restart, network blip, a laptop asleep for hours). Its running planes go "offline but still
+// running" — for as long as it takes: turns run detached on their machine (a sleeping laptop's just
+// pause), so when the crew is back it reports which turns are still flying (kept flying) and which
+// finished meanwhile (their run-done arrives from its outbox). After LIMBO_MS of silence a plane gets
+// one ⏸ note; messages sent meanwhile ⏭ queue as for any flying plane. ◼ while the crew is away lands
+// the plane here (see the browser "interrupt") and the turn is stopped when the crew is back.
 const LIMBO_MS = 90_000;
 const limboTimers = {};
 function armLimbo(host) {
@@ -156,13 +158,9 @@ function armLimbo(host) {
   limboTimers[host] = setTimeout(() => {
     delete limboTimers[host];
     if (hostSocket(host)) return;
-    const patch = { sessions: {} };
-    for (const [id, s] of Object.entries(doc[0].sessions || {})) {
-      if (!s || s.host !== host || !s.running) continue;
-      addBox(id, "tool", "✗ ground crew went offline mid-turn — this run was lost (work already on disk is kept; ⚡ to continue)", { synced: true, err: true });
-      patch.sessions[id] = { state: "offline", running: false };
-    }
-    apply(patch);
+    for (const [id, s] of Object.entries(doc[0].sessions || {}))
+      if (s && s.host === host && s.running)
+        addBox(id, "tool", `⏸ the ground crew on ${host} is unreachable (asleep or offline?) — this turn may still be flying there: what it does lands here when the crew is back. Messages meanwhile ⏭ queue; ◼ gives up on the turn.`, { synced: true, sys: true });
   }, LIMBO_MS);
 }
 // boot cleanup: daemons re-report. Running planes go into limbo (their crews will say
@@ -420,12 +418,15 @@ function routeRun(id, text, fail) {
   const lastToken = nTok && !/^gpt-/.test(s.model || "") ? (pin >= 1 && pin <= nTok ? pin : Number(hostInfo.activeToken) || 1) : null;
   // runBoxKeys: exactly the boxes this turn carries — run-done marks only THESE synced
   // (a box queued/stowed mid-flight was never seen by the run and must survive)
+  // runId: this run's id — the crew echoes it (and the box keys) in run-done / run-busy, so a run-done
+  // lands only its own run's boxes, even after the tower lost track of a turn (see run-done)
+  const rid = crypto.randomBytes(6).toString("hex");
   apply({ sessions: { [id]: { running: true, state: "processing", startedAt: Date.now(), lastError: null, lastToken,
-    runBoxKeys: promptBoxes.map((b) => b.key), queueWait: null } } });
+    runBoxKeys: promptBoxes.map((b) => b.key), runId: rid, stopOnReturn: null, queueWait: null } } });
   recentSoon();   // (a turn of boxes typed earlier adds no box of its own)
   setTimeout(() => pushMem(), 3000); // the new claude process shows up on the meter
   try {
-    host.send(JSON.stringify({ type: "run", session: id, prompt, history, cap,
+    host.send(JSON.stringify({ type: "run", session: id, prompt, history, cap, rid, boxKeys: promptBoxes.map((b) => b.key),
       trim: (s.trim && s.trim.text) ? s.trim : null,  // pending tail-zap: daemon cuts the file in place before resuming
       meta: { cwd: s.cwd || "", model: s.model || "", systemPrompt: s.systemPrompt || "",
               systemMode: s.systemMode || "append", tools: s.tools || "",
@@ -1435,14 +1436,24 @@ wss.on("connection", (ws, req) => {
         clearTimeout(limboTimers[m.host]); delete limboTimers[m.host];
         const patch = { hosts: { [m.host]: Object.assign({ online: true, lastSeen: Date.now() }, info) } };
         patch.sessions = {};
+        const stopNow = []; // turns still flying there that nobody wants any more: ◼ while away, or the plane moved
         for (const [id, s] of Object.entries(doc[0].sessions || {})) {
-          if (!s || s.host !== m.host || !(s.state === "offline" || s.running)) continue;
-          if (flying && s.running && flying.has(id)) { patch.sessions[id] = { state: "processing" }; continue; } // still in the air
+          if (!s) continue;
+          const fly = !!(flying && flying.has(id));
+          if (fly && (s.stopOnReturn || s.host !== m.host)) stopNow.push(id);
+          if (s.host !== m.host || !(s.state === "offline" || s.running || fly)) continue;
+          if (fly) { // still in the air — even if this tower had stopped waiting for it: it's flying again
+            patch.sessions[id] = { state: "processing", running: true };
+            if (s.stopOnReturn) patch.sessions[id].stopping = true;
+            else if (!s.running) addBox(id, "tool", `↺ the ground crew on ${m.host} is back and this turn was still flying — it carries on`, { synced: true, sys: true });
+            continue;
+          }
           patch.sessions[id] = { state: "ready", running: false };   // runnable again
-          if (flying && s.running && !pendingDone.has(id))            // the crew restarted: that turn died with it
+          if (flying && s.running && !pendingDone.has(id))            // the crew came back without that turn: it died
             addBox(id, "tool", "✗ ground crew restarted mid-turn — this run was lost (work already on disk is kept; ⚡ to continue)", { synced: true, err: true });
         }
         apply(patch);
+        for (const id of stopNow) { try { ws.send(JSON.stringify({ type: "interrupt", session: id })); } catch (_) {} }
         try { ws.send(JSON.stringify({ type: "hello", acks: 1 })); } catch (_) {} // this tower acks run-done (by turn id)
         setTimeout(() => kickQueues(m.host), 1000); // parked queues on this airfield can fly again
       } else if (m.role === "browser" && (ws._who = authAs(m.pass, ip, (ws._ao = { seen: true, claim: true, name: m.name })))) {
@@ -1534,12 +1545,24 @@ wss.on("connection", (ws, req) => {
       const ack = () => { if (typeof m.turn === "string") { try { ws.send(JSON.stringify({ type: "run-done-ack", session: m.session, turn: m.turn })); } catch (_) {} } };
       if (!s) return ack();
       if (typeof m.turn === "string" && String(s.doneTurns || "").split(",").includes(m.turn)) return ack();
+      const doneTurns = typeof m.turn === "string" ? [m.turn].concat(String(s.doneTurns || "").split(",").filter(Boolean)).slice(0, 4).join(",") : undefined;
+      // a run-done of an EARLIER run than the plane's current one (a turn ◼ stopped here while its crew was
+      // away, or left behind on a machine the plane moved from): it only marks the boxes it carried
+      if (typeof m.rid === "string" && s.runId && m.rid !== s.runId) {
+        const patch = { messages: {} };
+        if (doneTurns) patch.doneTurns = doneTurns;
+        if (!m.unsent) for (const k of Array.isArray(m.boxKeys) ? m.boxKeys : []) { const b = (s.messages || {})[k]; if (b && !b.synced) patch.messages[k] = { synced: true, queued: null }; }
+        if (s.stopOnReturn === m.rid) patch.stopOnReturn = null;
+        apply({ sessions: { [m.session]: patch } });
+        log(`run-done for an earlier run of ${m.session} (${m.rid}): its boxes only`);
+        return ack();
+      }
       // sweep: the transcript now reflects the boxes this run CARRIED (runBoxKeys).
       // Unsynced user boxes added mid-flight (⏭ queue, ＋ box) were never seen by the
       // run: they stay pending, and since the run kept appending ai/tool boxes after
       // them, they're re-keyed to the tail so they're the next prompt (not history).
       // A pre-runBoxKeys run (tower restarted mid-flight) falls back to sweep-all.
-      const sent = Array.isArray(s.runBoxKeys) ? new Set(s.runBoxKeys) : null;
+      const sent = Array.isArray(m.boxKeys) ? new Set(m.boxKeys) : Array.isArray(s.runBoxKeys) ? new Set(s.runBoxKeys) : null;
       const sweep = {};
       const all = orderedBoxes(s), left = [];
       for (const b of all) {
@@ -1602,7 +1625,8 @@ wss.on("connection", (ws, req) => {
       }
       patch.lastError = m.failed ? String(m.error || "failed") : null;
       patch.runBoxKeys = null;
-      if (typeof m.turn === "string") { patch.doneTurns = [m.turn].concat(String(s.doneTurns || "").split(",").filter(Boolean)).slice(0, 4).join(","); patch.turnSeen = null; }
+      if (doneTurns) { patch.doneTurns = doneTurns; patch.turnSeen = null; }
+      patch.stopOnReturn = null;
       // queued boxes fly next only after a clean landing; a failed/◼ interrupted
       // turn holds them (still marked ⏭ queued) until you ⚡
       patch.queueWait = queuedLeft && m.failed ? "held — the last turn " + (s.stopping ? "was stopped" : "failed") + "; ⚡ sends the queue" : null;
@@ -1614,6 +1638,30 @@ wss.on("connection", (ws, req) => {
       setImmediate(() => kickQueues(s.host)); // a slot freed on this airfield
       fetchUsage(false); // refresh the allowance gauge after a turn (throttled)
       setTimeout(() => pushMem(), 1500); // its claude process is gone — let the meter see it
+      return;
+    }
+    // the crew refused a run: a turn of this plane is still flying there (the tower had lost track of it).
+    // The plane is flying again, and the refused run's message waits as ⏭ queued (it goes when the turn lands)
+    if (m.type === "run-busy" && ws._role === "host" && typeof m.session === "string") {
+      const s = sess(m.session);
+      if (!s || (typeof m.rid === "string" && s.runId && m.rid !== s.runId)) return;
+      const patch = { running: true, state: "processing", runId: m.flyingRid || null,
+        runBoxKeys: Array.isArray(m.flyingBoxKeys) ? m.flyingBoxKeys : null, messages: {} };
+      if (Number(m.flyingSince) > 0) patch.startedAt = Number(m.flyingSince);
+      for (const k of s.runBoxKeys || []) { const b = (s.messages || {})[k]; if (b && b.role === "user" && !b.synced) patch.messages[k] = { queued: true }; }
+      apply({ sessions: { [m.session]: patch } });
+      addBox(m.session, "tool", `⏭ still flying on ${s.host} (an earlier turn) — your message is queued and goes when it lands`, { synced: true, sys: true });
+      log(`run-busy ${m.session}: still flying on ${ws._host} — message queued`);
+      return;
+    }
+    // ◼ while the plane's ground crew is away (asleep / offline): land it here now; if the turn is still
+    // flying there, it's interrupted when the crew is back (its output still lands)
+    if (m.type === "interrupt" && ws._role === "browser" && typeof m.session === "string" && sess(m.session) &&
+        sess(m.session).running && !hostSocket(sess(m.session).host)) {
+      const s = sess(m.session);
+      apply({ sessions: { [m.session]: { running: false, state: "offline", stopping: null, stopOnReturn: s.runId || "?",
+        lastError: "stopped while its ground crew was offline" } } });
+      addBox(m.session, "tool", `◼ stopped — the ground crew on ${s.host} is offline. If the turn is still flying there, it's stopped when the crew is back, and what it did still lands here.`, { synced: true, sys: true });
       return;
     }
     if (m.type === "interrupt" && ws._role === "browser" && typeof m.session === "string") {
