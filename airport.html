@@ -2629,8 +2629,11 @@ function reconcileFeed(msgs, s, boxes){
     msgs.querySelector(".emptyfeed").textContent = planeLoaded(view) ? "empty hold — add a box below" : "loading boxes…";
   }
   let prev = null;
+  // one lookup table per pass: a :scope querySelector per item was O(n²): ~3 s per redraw on a 10k-box plane
+  const byKey = new Map();
+  for (const el of msgs.children) if (el.dataset.bk) byKey.set(el.dataset.bk, el);
   for (const it of items) {
-    let el = msgs.querySelector(`:scope > [data-bk="${it.key}"]`);
+    let el = byKey.get(it.key) || null;
     const sig = it.b ? boxSig(it.b, it.i, len)
       : it.aside ? "A" + it.aside.d + (confirming === "zap:" + it.aside.start ? "!" : "")
       : it.landed ? "L" + it.d + JSON.stringify(it.landed)
