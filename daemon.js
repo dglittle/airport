@@ -99,7 +99,8 @@ function saveTokenIdx() { try { fs.writeFileSync(TOKEN_STATE, JSON.stringify({ i
 // CUMULATIVE over the whole transcript (verified 2.1.302), and subtracting the last
 // total breaks after trims/rebuilds. result.usage IS per-invocation (summed over all
 // of the turn's API calls — matches the CLI's own delta to 7 decimals), so the turn
-// costs usage × price. Table = the CLI's model catalog (pricing_tiers, 2.1.302; fable-5-2 from 2.1.322),
+// costs usage × price. Table = the CLI's model catalog (pricing_tiers, 2.1.302; fable-5-2 from 2.1.322; opus/sonnet-5-6 from
+// platform.claude.com/docs/en/about-claude/pricing, Dec-24: same as 5.5),
 // $/Mtok; same formula as the CLI (1h vs 5m writes from usage.cache_creation,
 // long_prompt tier, ×1.1 for inference_geo "us"). Unknown model → cost null.
 const PRICE_TIERS = {
@@ -120,10 +121,10 @@ const PRICE_TIERS = {
 const MODEL_TIER = {
   "claude-3-5-haiku": "haiku_35", "claude-haiku-4-5": "haiku_45", "claude-haiku-5-5": "haiku_55",
   "claude-3-5-sonnet": "tier_3_15", "claude-3-7-sonnet": "tier_3_15", "claude-sonnet-4-0": "tier_3_15", "claude-sonnet-4": "tier_3_15",
-  "claude-sonnet-4-5": "tier_3_15", "claude-sonnet-4-6": "tier_3_15", "claude-sonnet-5": "tier_2_10", "claude-sonnet-5-5": "tier_2_10_cache_read_0_10",
+  "claude-sonnet-4-5": "tier_3_15", "claude-sonnet-4-6": "tier_3_15", "claude-sonnet-5": "tier_2_10", "claude-sonnet-5-5": "tier_2_10_cache_read_0_10", "claude-sonnet-5-6": "tier_2_10_cache_read_0_10",
   "claude-opus-4-0": "tier_15_75", "claude-opus-4": "tier_15_75", "claude-opus-4-1": "tier_15_75", "claude-opus-4-5": "tier_5_25",
   "claude-opus-4-6": "tier_5_25", "claude-opus-4-7": "tier_5_25", "claude-opus-4-8": "tier_5_25", "claude-opus-5": "tier_5_25",
-  "claude-opus-5-5": "tier_4_20_cache_read_0_20", "claude-fable-5": "tier_10_50", "claude-fable-5-1": "tier_10_50_cache_read_0_25", "claude-fable-5-2": "tier_8_40_cache_read_0_20",
+  "claude-opus-5-5": "tier_4_20_cache_read_0_20", "claude-opus-5-6": "tier_4_20_cache_read_0_20", "claude-fable-5": "tier_10_50", "claude-fable-5-1": "tier_10_50_cache_read_0_25", "claude-fable-5-2": "tier_8_40_cache_read_0_20",
   "claude-mythos-5": "tier_10_50", "claude-mythos-5-1": "tier_10_50_cache_read_0_25",
 };
 function priceFor(model) {
