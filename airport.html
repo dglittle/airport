@@ -1728,6 +1728,7 @@ let tarPath = [""], tarAt = 0, tarRestored = false;
 let tarPress = null, tarDrag = null, tarBand = null, tarPan = null;   // a finger on a tile · carrying tiles · rubber band · pulling a neighbour
 const selected = new Set();    // multi-select (rubber band / ⌘-click): these move as one
 const DISC = 0.125;            // disc side as a fraction of the square's side
+let tarMid = null;             // the tarmac (or plane) in the middle at the last render
 let APRON_S = 300;             // the square's set side. Drag math MUST use this, not
                                // clientWidth (which excludes the border → release jump)
 let tarW = 0, tarH = 0, tarV = true, tarPitch = 0;   // the stage; tarV = tall screen: the squares slide up/down
@@ -1877,13 +1878,14 @@ function renderTarmac(){
   // fractions of it, so the field looks the same on phone and desktop. With more than one in the row it
   // shrinks a little if it must (a nearly square window), so the neighbours still show.
   // Typing in a plane's square on a phone: the keyboard may shrink the window, and nothing should turn or resize but that square.
-  const w0 = tarW, kb = !!sqOn && document.activeElement === box && "ontouchstart" in window && w0 === tarmacEl.clientWidth;
+  const w0 = tarW, S0 = APRON_S, kb = !!sqOn && document.activeElement === box && "ontouchstart" in window && w0 === tarmacEl.clientWidth;
   tarW = tarmacEl.clientWidth; tarH = tarmacEl.clientHeight; if (!kb) tarV = tarH >= tarW;
   const gap = tarV ? 24 : 26, many = tarPath.length > 1;
-  let S = Math.min(tarW, tarH) - (many && !tarV ? 26 : 10);
+  let S = Math.min(tarW, tarH) - (tarV ? 10 : 26);   // 26: room for the name tabs, kept even with none, so opening or closing one resizes nothing
   if (many) S = Math.min(S, Math.max(tarW, tarH) - 2 * (gap + 62));
   APRON_S = S = kb ? APRON_S : Math.max(200, S);
   tarPitch = S + gap;
+  const snap = S !== S0 && tarMid === tarPath[tarAt]; tarMid = tarPath[tarAt];   // resized without going anywhere: recentre at once, no glide
   tarmacEl.style.setProperty("--S", S + "px");
   $("ghosts").style.setProperty("--S", S + "px");
   $("emptytarmac").style.display = Object.keys(sessions()).length ? "none" : "flex";
@@ -1933,7 +1935,11 @@ function renderTarmac(){
     }
   });
   if (!isPlane(tarPath[tarPath.length - 1])) composer.classList.remove("on");
-  if (!tarPan) railTo();
+  if (!tarPan) {
+    if (snap) rail.classList.add("held");
+    railTo();
+    if (snap) { void rail.offsetWidth; rail.classList.remove("held"); }
+  }
 }
 tarmacEl.addEventListener("scroll", () => { tarmacEl.scrollTop = tarmacEl.scrollLeft = 0; });   // a focused box may scroll it into view: the rail does the sliding
 // the header on the tarmac: ✈ airport › Lay of the land › Reviews, each one tappable
