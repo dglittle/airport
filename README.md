@@ -69,8 +69,8 @@ the whole group.
 
 **▦ Tarmacs inside the tarmac.** A tile can be a whole tarmac of its own: the
 same square, the same size, with its own planes (and more tarmacs) parked on
-it. Its face is a tiny picture of the real thing, everything where it's parked
-and ringed by its state (amber flying, white ready, red failed, green hot), the
+it. Its face is a tiny picture of the real thing, everything where it's parked,
+zoomed in as far as fits, and ringed by its state (amber flying, white ready, red failed, green hot), the
 ready ones bright; its pips add up everything inside, however deep: ready top-right, red **!** =
 a turn failed and you haven't looked, ⏭ queued.
 

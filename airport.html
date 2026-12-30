@@ -255,12 +255,12 @@
     display:flex; align-items:center; justify-content:center; padding:0;
   }
   .apron.off .addplane{ pointer-events:none; }
-  /* ▦ a tarmac on the tarmac: its face is a tiny picture of the real thing, everything where it's parked, each ringed
-     by its state; ready ones are bright; the pips add up what's inside, however deep: ready top-right, failed top-left, queued bottom-right */
+  /* ▦ a tarmac on the tarmac: its face is a tiny picture of the real thing, everything where it's parked, zoomed in
+     as far as fits (tarZoom), each ringed by its state; ready ones are bright; the pips add up what's inside, however deep: ready top-right, failed top-left, queued bottom-right */
   .plane.tar{ background:#101c33; border:max(1.5px,calc(var(--S)*.004)) dashed #6d8cc4; border-radius:12%; }
   .plane.tar.ready{ border-color:var(--ink); }
-  .plane.tar .m{ position:absolute; box-sizing:border-box; width:20cqw; height:20cqw; transform:translate(-50%,-50%); display:grid; place-items:center; overflow:hidden;
-    border:max(1.5px,1.8cqw) solid var(--c); border-radius:24%; background:var(--panel); font-size:11cqw; line-height:1; font-style:normal; pointer-events:none; }
+  .plane.tar .m{ position:absolute; box-sizing:border-box; width:calc(var(--m,20)*1cqw); height:calc(var(--m,20)*1cqw); transform:translate(-50%,-50%); display:grid; place-items:center; overflow:hidden;
+    border:max(1.5px,1.8cqw) solid var(--c); border-radius:24%; background:var(--panel); font-size:calc(var(--m,20)*.55cqw); line-height:1; font-style:normal; pointer-events:none; }
   .plane.tar .m img, #strip .sib img, #ghosts .emoji img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:18%; }
   .plane.tar .m:not(.ready) > *, #strip .sib:not(.ready) > *:not(i){ filter:brightness(var(--notready)); }
   .plane.tar .m.sq{ border-style:dashed; border-color:#6d8cc4; background:#1a2b4d; } .plane.tar .m.sq.ready{ border-color:var(--ink); }
@@ -2014,9 +2014,10 @@ function dressTile(el, id, s){
   const name = nameOf(id);
   let html;
   if (isT) {   // its face is a tiny picture of the real thing: everything where it's parked, ringed by its state
-    const ks = parkedOn(id), c = tally(id);
+    const ks = parkedOn(id), c = tally(id), [size, at] = tarZoom(ks);
+    el.style.setProperty("--m", size.toFixed(1));
     el.title = name + " — " + tallyWords(id);
-    html = ks.map((k) => { const [x, y] = spot(k); return `<i class="m ${isTar(k) ? "sq" : "st-" + stateOf(k)}${isReady(k) ? " ready" : ""}" style="left:${(8 + clampX(x) * 84).toFixed(1)}%;top:${(8 + clampY(y) * 84).toFixed(1)}%">${isTar(k) ? "" : tileIcon(k)}</i>`; }).join("")
+    html = ks.map((k, i) => { const [x, y] = at[i]; return `<i class="m ${isTar(k) ? "sq" : "st-" + stateOf(k)}${isReady(k) ? " ready" : ""}" style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%">${isTar(k) ? "" : tileIcon(k)}</i>`; }).join("")
       + (c.unread ? `<div class="pip n">${c.unread}</div>` : "") + (c.err ? `<div class="pip e">!</div>` : "") + (c.q ? `<div class="pip q">⏭${c.q}</div>` : "")
       + `<div class="cap"><div class="name">${esc(name)}</div></div>`;
     if (el._in != null && ks.length > el._in) tarPop(el);   // something just landed in it
@@ -2055,6 +2056,16 @@ function noteHTML(text){
   return i > 0 && first.trim().length <= 48 ? `<b class="h">${esc(first.replace(/^\s*#+\s*/, ""))}</b>${esc(t.slice(i))}` : esc(t);
 }
 function fmtWake(ms){ const m = Math.max(1, Math.ceil(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + "h" + (m % 60 ? m % 60 + "m" : "") : m + "m"; }
+// a ▦ tile's picture, zoomed in until the outermost icons reach its edges: [icon size, [centre, …]], in % of the tile.
+// The icons are drawn as big as they go before close neighbours cover more of each other than a sliver (or than they really do)
+function tarZoom(ids){
+  const P = ids.map(spot).map(([x, y]) => [clampX(x), clampY(y)]), FIT = 91, MAX = 60;
+  const lo = [0, 1].map((k) => Math.min(...P.map((p) => p[k]))), hi = [0, 1].map((k) => Math.max(...P.map((p) => p[k])));
+  let near = 1; P.forEach((a, i) => { for (const b of P.slice(0, i)) near = Math.min(near, Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]))); });
+  const wide = P.length ? Math.max(hi[0] - lo[0], hi[1] - lo[1]) : 0, disc = Math.max(DISC, near * 1.1);
+  const size = Math.max(20, Math.min(MAX, FIT * disc / (wide + disc))), z = wide ? Math.min((FIT - size) / wide, size / DISC) : 0;
+  return [size, P.map((p) => p.map((v, k) => 50 + (v - (lo[k] + hi[k]) / 2) * z))];
+}
 function clampX(x){ return Math.max(DISC/2 + 0.015, Math.min(1 - DISC/2 - 0.015, x)); }
 function clampY(y){ return Math.max(DISC/2 + 0.015, Math.min(1 - DISC/2 - 0.015 - NAME_H(), y)); }
 // the name line under each tile, as a fraction of the square (≥10px text on small ones)
