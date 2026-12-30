@@ -55,8 +55,9 @@ sizes, just bigger on the big screen. Your spatial memory transfers exactly.
 
 Drag to park, tap to board. **Bright = ready**: it landed since you last looked
 (or failed, with a red **!**, or was marked unread). Every other tile's picture
-is dimmed, so the ready ones show from across the room; `--notready` at the top
-of `airport.html` is how much (.35; 1 = no dimming). Rings: amber = flying (turn
+and name are dimmed, so the ready ones show from across the room; `--notready`
+and `--notready-name` at the top of `airport.html` are how much (.35 and .5; 1 =
+no dimming). Rings: amber = flying (turn
 running), green = cache-hot (ran within the 1h prompt-cache TTL; muted once
 you've looked), white = ready but no longer hot, dashed and grey = its machine
 is offline. ✉ mark unread, like Gmail: in a plane, the ✉ by ‹ goes back to the

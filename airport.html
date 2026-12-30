@@ -11,6 +11,7 @@
     --ink:#e3ecf7; --muted:#8fa5c0; --dim:#54688a;
     --hot:#4fe3a8; --run:#ffc46b; --bad:#ff6b5e; --accent:#e8a13c; --new:#b78cff; --tmr:#6aa8ff;
     --notready:.35;   /* how bright a tile's picture is until it's ready for you (1 = no dimming) */
+    --notready-name:.5;   /* the same for its name */
     --you:#4aa3ff; --ai:#e8a13c; --tool:#54688a;
   }
   *{box-sizing:border-box}
@@ -151,7 +152,9 @@
   .plane:not(.ready) > .emoji, .plane:not(.ready) > .eframe, .plane:not(.ready) > .paper{ filter:brightness(var(--notready)); }
   .plane.offline > .emoji, .plane.gone > .eframe{ filter:grayscale(.9); }
   .plane.offline:not(.ready) > .emoji, .plane.gone:not(.ready) > .eframe{ filter:grayscale(.9) brightness(var(--notready)); }
-  .plane.offline:not(.ready) > .cap{ filter:grayscale(.9) brightness(.62); }
+  .plane > .cap{ transition:filter .25s; }
+  .plane:not(.ready):not(.opent) > .cap{ filter:brightness(var(--notready-name)); }
+  .plane.offline:not(.ready):not(.opent) > .cap{ filter:grayscale(.9) brightness(var(--notready-name)); }
   :where(.plane).ready{ --ring:var(--ink); }   /* loses to the hot, flying and ember rings */
   .plane.offline.ready{ --ring:repeating-conic-gradient(var(--ink) 0 5deg,transparent 0 15deg); }
   .plane.hot:not(.ready){ --ring:conic-gradient(rgba(79,227,168,.12) calc((1 - var(--h,1))*1turn),rgba(79,227,168,.45) 0); box-shadow:none; }
