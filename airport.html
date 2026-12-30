@@ -153,8 +153,8 @@
   .plane.offline > .emoji, .plane.gone > .eframe{ filter:grayscale(.9); }
   .plane.offline:not(.ready) > .emoji, .plane.gone:not(.ready) > .eframe{ filter:grayscale(.9) brightness(var(--notready)); }
   .plane > .cap{ transition:filter .25s; }
-  .plane:not(.ready):not(.opent) > .cap{ filter:brightness(var(--notready-name)); }
-  .plane.offline:not(.ready):not(.opent) > .cap{ filter:grayscale(.9) brightness(var(--notready-name)); }
+  .plane:not(.ready) > .cap{ filter:brightness(var(--notready-name)); }
+  .plane.offline:not(.ready) > .cap{ filter:grayscale(.9) brightness(var(--notready-name)); }
   :where(.plane).ready{ --ring:var(--ink); }   /* loses to the hot, flying and ember rings */
   .plane.offline.ready{ --ring:repeating-conic-gradient(var(--ink) 0 5deg,transparent 0 15deg); }
   .plane.hot:not(.ready){ --ring:conic-gradient(rgba(79,227,168,.12) calc((1 - var(--h,1))*1turn),rgba(79,227,168,.45) 0); box-shadow:none; }
@@ -250,7 +250,6 @@
      by its state; ready ones are bright; the pips add up what's inside, however deep: ready top-right, failed top-left, queued bottom-right */
   .plane.tar{ background:#101c33; border:max(1.5px,calc(var(--S)*.004)) dashed #6d8cc4; border-radius:12%; }
   .plane.tar.ready{ border-color:var(--ink); }
-  .plane.tar.opent{ border-color:var(--accent); border-style:solid; } .plane.tar.opent .name{ color:var(--accent); }
   .plane.tar .m{ position:absolute; box-sizing:border-box; width:20cqw; height:20cqw; transform:translate(-50%,-50%); display:grid; place-items:center; overflow:hidden;
     border:max(1.5px,1.8cqw) solid var(--c); border-radius:24%; background:var(--panel); font-size:11cqw; line-height:1; font-style:normal; pointer-events:none; }
   .plane.tar .m img, #strip .sib img, #ghosts .emoji img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:18%; }
@@ -263,7 +262,9 @@
   .pip.e{ top:-9px; left:-9px; background:var(--bad); color:#fff; } .pip.e.r{ left:auto; right:-9px; }
   .pip.q{ bottom:-5px; right:-9px; background:var(--panel2); color:var(--ink); border-color:var(--rule); }
   /* a plane as the last square of the row: its latest response and the composer (moved in here), nothing else */
-  .plane.opent:not(.tar){ outline:2px solid var(--accent); outline-offset:3px; }
+  /* the tile whose square is open beside this tarmac: a faint white line around it. Kept well under the ready
+     ring (thick, full white) and off amber (flying), so from afar it asks for nothing */
+  .plane.opent:not(.sel){ outline:2px solid rgba(227,236,247,.42); outline-offset:3px; }
   .apron.psq{ display:flex; flex-direction:column; background:var(--panel); border-style:solid; border-color:#3a5384; touch-action:auto; }
   .psq.off > *:not(.legend){ pointer-events:none; }
   .psq .sqr{ flex:1 1 0; min-height:0; overflow-y:auto; overflow-x:hidden; touch-action:pan-y; overscroll-behavior:contain; padding:18px 14px 8px; }

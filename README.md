@@ -60,7 +60,7 @@ and `--notready-name` at the top of `airport.html` are how much (.35 and .5; 1 =
 no dimming). Rings: amber = flying (turn
 running), green = cache-hot (ran within the 1h prompt-cache TTL; muted once
 you've looked), white = ready but no longer hot, dashed and grey = its machine
-is offline. ✉ mark unread, like Gmail: in a plane, the ✉ by ‹ goes back to the
+is offline. A faint white outline = the tile whose square is open beside this one. ✉ mark unread, like Gmail: in a plane, the ✉ by ‹ goes back to the
 tarmac and leaves it bright; on the tarmac, long-press a tile (phone) or
 right-click it (laptop) to flip it (bright ⇄ dim, without opening it). The mark
 syncs to every device and stays until you open the plane again. Drag on empty
