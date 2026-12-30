@@ -2182,7 +2182,7 @@ const tarKeys = (e) => e.metaKey || e.ctrlKey || e.shiftKey;
 tarmacEl.addEventListener("pointerdown", (e) => {
   if (view || e.button > 0 || tarPress || tarBand || tarPan || e.target.closest("button, #selchip, .psq:not(.off)")) return;   // right-click: the contextmenu below
   const tile = e.target.closest(".plane"), sq = e.target.closest(".apron");
-  if (!sq && tarPath[tarAt] !== "") return;
+  if (!sq && isPlane(tarPath[tarAt])) return;
   try { tarmacEl.setPointerCapture(e.pointerId); } catch (_) {}
   if (tile) {
     e.preventDefault();
@@ -2315,7 +2315,8 @@ function tarUp(e, ok){
   if (tarBand && e.pointerId === tarBand.pid) {
     const b = tarBand; tarBand = null;
     b.el.querySelector(".selbox").style.display = "none";
-    if (!b.moved && !b.add) selected.clear();   // a plain tap on empty tarmac clears
+    if (ok && !b.moved && !b.add && !selected.size) tarPath.length = tarAt + 1;   // a plain tap on empty tarmac puts away what's open beside it…
+    if (!b.moved && !b.add) selected.clear();   // …or, with tiles selected, just clears those
     if (!view) renderTarmac();
   }
 }

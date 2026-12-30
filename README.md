@@ -78,7 +78,8 @@ a turn failed and you haven't looked, ⏭ queued.
   screen) and the new one takes the middle. Tap any empty spot of the one
   peeking in, or pull it, to bring it back; or tap its name in the header
   (`✈ airport › Lay of the land`), ‹, or Esc. The one you left stays peeking
-  until you ✕ it. A reload comes back to the tarmac you were on.
+  until you ✕ it or tap empty tarmac (with tiles selected, that tap clears
+  the selection first). A reload comes back to the tarmac you were on.
 - **Move things.** Drag between any two tarmacs on screen. Drop on a ▦ tile =
   the next free place in it; hold over it and it slides open so you can choose
   the place; hold at the screen's edge and the next tarmac slides in. Every
