@@ -53,21 +53,24 @@ the square's side too** (a plane's disc is ⅛ of the side). So the field is
 spatially IDENTICAL on your phone and your desktop: same places, same relative
 sizes, just bigger on the big screen. Your spatial memory transfers exactly.
 
-Drag to park, tap to board. Badges: amber pulse = flying (turn running), green
-ring = cache-hot (ran within the 1h prompt-cache TTL), purple dot = landed
-since you last looked, dimmed = its machine is offline. ✉ mark unread, like
-Gmail: in a plane, the ✉ by ‹ goes back to the tarmac and leaves its purple
-dot on; on the tarmac, long-press a tile (phone) or right-click it (laptop) to
-flip the dot (unread ⇄ read, without opening it). The mark syncs to every
-device and stays until you open the plane again. Drag on empty tarmac
-to rubber-band select several planes; dragging any selected plane moves the
-whole group.
+Drag to park, tap to board. **Bright = ready**: it landed since you last looked
+(or failed, with a red **!**, or was marked unread). Every other tile's picture
+is dimmed, so the ready ones show from across the room; `--notready` at the top
+of `airport.html` is how much (.35; 1 = no dimming). Rings: amber = flying (turn
+running), green = cache-hot (ran within the 1h prompt-cache TTL; muted once
+you've looked), white = ready but no longer hot, dashed and grey = its machine
+is offline. ✉ mark unread, like Gmail: in a plane, the ✉ by ‹ goes back to the
+tarmac and leaves it bright; on the tarmac, long-press a tile (phone) or
+right-click it (laptop) to flip it (bright ⇄ dim, without opening it). The mark
+syncs to every device and stays until you open the plane again. Drag on empty
+tarmac to rubber-band select several planes; dragging any selected plane moves
+the whole group.
 
 **▦ Tarmacs inside the tarmac.** A tile can be a whole tarmac of its own: the
 same square, the same size, with its own planes (and more tarmacs) parked on
 it. Its face is a tiny picture of the real thing, everything where it's parked
-and ringed by its state (amber flying, purple unread, red failed, green hot);
-its pips add up everything inside, however deep: unread top-right, red **!** =
+and ringed by its state (amber flying, white ready, red failed, green hot), the
+ready ones bright; its pips add up everything inside, however deep: ready top-right, red **!** =
 a turn failed and you haven't looked, ⏭ queued.
 
 - **Go in and out.** Tap one: the tarmac you're on slides left (up on a tall
@@ -113,7 +116,7 @@ Not every tile is a claude session: **📝 notes** (＋ → "📝 note") are pla
 text files living in the shelf doc itself — no machine, no model, no
 transcript. A note parks on the tarmac like any plane (dashed border), boards
 into a monaco editor (markdown, autosaved as you type, synced to every open
-browser), and gets the purple dot when edited on another device. Good for todo
+browser), and turns bright (ready) when edited on another device. Good for todo
 lists and scratch pads that should live where the work lives.
 
 ## A session's life

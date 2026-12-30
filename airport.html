@@ -10,6 +10,7 @@
     --bg:#0b1220; --bg2:#0e1729; --panel:#141f33; --panel2:#1b2a44; --rule:#26385a;
     --ink:#e3ecf7; --muted:#8fa5c0; --dim:#54688a;
     --hot:#4fe3a8; --run:#ffc46b; --bad:#ff6b5e; --accent:#e8a13c; --new:#b78cff; --tmr:#6aa8ff;
+    --notready:.35;   /* how bright a tile's picture is until it's ready for you (1 = no dimming) */
     --you:#4aa3ff; --ai:#e8a13c; --tool:#54688a;
   }
   *{box-sizing:border-box}
@@ -85,7 +86,7 @@
     height:22px; padding:0 9px; border-radius:11px; background:#22365c; color:var(--ink); font-size:12px; font-weight:700; white-space:nowrap; pointer-events:none; max-width:86%; }
   .legend .nm{ overflow:hidden; text-overflow:ellipsis; }
   .legend .cnt{ font:11px ui-monospace,Menlo,monospace; display:flex; gap:6px; flex:0 0 auto; }
-  .legend .c-err{ color:#ff8f8f; } .legend .c-unread{ color:var(--new); } .legend .c-run{ color:var(--run); } .legend .c-q{ color:var(--muted); }
+  .legend .c-err{ color:#ff8f8f; } .legend .c-unread{ color:var(--ink); } .legend .c-run{ color:var(--run); } .legend .c-q{ color:var(--muted); }
   .apron > .legend.bot{ top:auto; bottom:0; transform:translateY(54%); }
   .apron > .legend.rt{ left:auto; right:calc(var(--S)*.05); }
   .apron > .legend.lf{ left:6px; } .legend.lf button{ order:-1; }   /* maybe only its first 60px show: the ✕ goes there */
@@ -116,7 +117,7 @@
   /* 📝 a note is a manila card: blue rules, a red margin line, its own text written ON the rules. No ring
      (a note has no time to show). One line = --lh, in cqw like the text, so rules and text stay locked at
      any tile size: the rules are a one-line-tall tile repeated down the card, offset to sit under each
-     baseline. The card is a .paper child so the selection outline, unread dot and drag shadow stay on .plane. */
+     baseline. The card is a .paper child so the selection outline and drag shadow stay on .plane. */
   .plane.note{ --lh:10.5cqw; border-width:0; background:none; border-radius:5%; padding:0;
     box-shadow:0 calc(var(--S)*.004) calc(var(--S)*.012) rgba(0,0,0,.55); }
   #ghosts .plane.note{ box-shadow:0 calc(var(--S)*.02) calc(var(--S)*.05) rgba(0,0,0,.7); }
@@ -137,14 +138,23 @@
   .plane.ember.done{ --ring:var(--hot); }
   .plane.ember.bad{ --ring:var(--bad); }
   .emm.running{ color:#f2b84b; } .emm.paused{ color:var(--muted); } .emm.done{ color:var(--hot); } .emm.failed,.emm.stalled,.emm.err{ color:var(--bad); }
-  /* amber = working, not ready yet; green = landed, ready for you (same as embers: orange running, green done) */
+  /* amber = working; green = landed and still cache-hot (same as embers: orange running, green done), toned down below once you've looked */
   .plane.hot{ --ring:conic-gradient(rgba(79,227,168,.22) calc((1 - var(--h,1))*1turn),var(--hot) 0); box-shadow:0 0 calc(var(--S)*0.03) rgba(79,227,168,.3); }
   .plane.running{ --ring:conic-gradient(var(--run) calc(var(--f,0)*1turn),rgba(255,196,107,.24) 0);
     box-shadow:0 0 calc(var(--S)*0.02) rgba(255,196,107,.35); animation:beacon 2.4s ease-in-out infinite; }
   @keyframes beacon{ 50%{ box-shadow:0 0 calc(var(--S)*0.045) rgba(255,196,107,.7); } }
   @media (prefers-reduced-motion:reduce){ .plane.running{ animation:none; } }
   .plane.offline{ --ring:repeating-conic-gradient(rgba(143,165,192,.55) 0 5deg,transparent 0 15deg); }
-  .plane.offline > .emoji, .plane.offline > .cap{ filter:grayscale(.9) brightness(.62); }
+  /* ready = it landed (or failed, or was marked unread) and you haven't looked: the only pictures at full brightness,
+     so they show from across the room. Brightness says ready, grey says its machine is away: the two mix. */
+  .plane > .emoji, .plane > .eframe, .plane > .paper{ transition:filter .25s; }
+  .plane:not(.ready) > .emoji, .plane:not(.ready) > .eframe, .plane:not(.ready) > .paper{ filter:brightness(var(--notready)); }
+  .plane.offline > .emoji, .plane.gone > .eframe{ filter:grayscale(.9); }
+  .plane.offline:not(.ready) > .emoji, .plane.gone:not(.ready) > .eframe{ filter:grayscale(.9) brightness(var(--notready)); }
+  .plane.offline:not(.ready) > .cap{ filter:grayscale(.9) brightness(.62); }
+  :where(.plane).ready{ --ring:var(--ink); }   /* loses to the hot, flying and ember rings */
+  .plane.offline.ready{ --ring:repeating-conic-gradient(var(--ink) 0 5deg,transparent 0 15deg); }
+  .plane.hot:not(.ready){ --ring:conic-gradient(rgba(79,227,168,.12) calc((1 - var(--h,1))*1turn),rgba(79,227,168,.45) 0); box-shadow:none; }
   /* multi-select: drag on empty tarmac = rubber band; selected planes move as a group */
   .plane.sel{ outline:calc(var(--S)*0.004) solid var(--accent); outline-offset:calc(var(--S)*0.005); }
   .selbox{ position:absolute; display:none; border:1px dashed var(--accent); background:rgba(232,161,60,.08);
@@ -159,12 +169,7 @@
   #selchip button{ background:none; border:0; color:var(--ink); font-size:15px; width:28px; height:28px; padding:0;
     border-radius:50%; cursor:pointer; -webkit-tap-highlight-color:transparent; }
   #selchip #selgroup{ width:auto; padding:0 10px; margin-left:6px; border-radius:14px; background:var(--accent); color:#22190a; font:700 13px -apple-system,system-ui,sans-serif; }
-  .plane .unread{
-    position:absolute; top:calc(var(--S)*-0.012); right:calc(var(--S)*-0.012);
-    width:calc(var(--S)*0.03); height:calc(var(--S)*0.03); border-radius:50%;
-    background:var(--new); border:calc(var(--S)*0.005) solid var(--bg); box-shadow:0 0 calc(var(--S)*0.025) rgba(183,140,255,.7);
-  }
-  /* ⏰ wake timer: a clock pip in the top-left corner (mirror of unread). Its blue rim drains toward the
+  /* ⏰ wake timer: a clock pip in the top-left corner. Its blue rim drains toward the
      next wake (--wt); it wiggles in the last 2 min, goes solid and rings when due, and is hatched + slashed
      while the tower is holding it (wakeWait: flying, airfield down/at cap, usage over the gate). ⛽ = pump plane. */
   .plane .wake{
@@ -194,7 +199,6 @@
     margin-top:calc(var(--rw) + max(3px,calc(var(--S)*0.005))); text-align:center;
     text-shadow:0 1px 2px #000,0 0 6px var(--bg); }
   .plane.sel .cap{ margin-top:calc(var(--rw) + max(6px,calc(var(--S)*0.01))); }
-  .plane .unread{ z-index:2; }
   .plane:has(> .emoji > img.picon){ padding:0; justify-content:flex-end; }
   .plane:has(> .emoji > img.picon) .emoji{ position:absolute; inset:0; }
   .plane:has(> .emoji > img.picon) .emoji img.picon{ width:100%; height:100%; margin:0; object-fit:cover;
@@ -208,7 +212,7 @@
     transform:scale(var(--fk,.3)); pointer-events:none; }
   .plane:has(> .eframe){ padding:0; }
   /* bare glass: a framed ember's page speaks for itself, so airport draws no ring, panel or glow around it (no-frame
-     embers keep the ring). The selection outline, unread dot and drag shadow stay, same as planes. */
+     embers keep the ring). The selection outline and drag shadow stay, same as planes. */
   .plane.ember:has(> .eframe){ border-width:0; background:none; }
   /* a bare-glass ember that's unreachable (⚠) or stalled (zz): its page may be frozen on its last frame, so airport
      says so: a pip in the top-left (where planes' ⏰ sits) and a greyed tile. Healthy embers look unchanged. */
@@ -217,7 +221,6 @@
     display:grid; place-items:center; font:800 max(7.5px,calc(var(--S)*0.016))/1 -apple-system,system-ui,sans-serif; pointer-events:none; }
   .plane .empip.unreachable{ background:var(--bad); color:#fff; }
   .plane .empip.stalled{ background:var(--run); color:#2a1800; }
-  .plane.ember.gone > .eframe{ filter:grayscale(.85) brightness(.55); }
   .plane.ember:has(> .eframe){ box-shadow:none; }
   .plane.ember > .eframe{ border-radius:18%; }
   .plane .qn{ position:absolute; right:4%; bottom:4%; z-index:2; font:700 max(8px,11cqw)/1.1 ui-monospace,Menlo,monospace;
@@ -241,18 +244,19 @@
   }
   .apron.off .addplane{ pointer-events:none; }
   /* ▦ a tarmac on the tarmac: its face is a tiny picture of the real thing, everything where it's parked, each ringed
-     by its state; the pips add up what's inside, however deep: unread top-right, failed top-left, queued bottom-right */
+     by its state; ready ones are bright; the pips add up what's inside, however deep: ready top-right, failed top-left, queued bottom-right */
   .plane.tar{ background:#101c33; border:max(1.5px,calc(var(--S)*.004)) dashed #6d8cc4; border-radius:12%; }
+  .plane.tar.ready{ border-color:var(--ink); }
   .plane.tar.opent{ border-color:var(--accent); border-style:solid; } .plane.tar.opent .name{ color:var(--accent); }
   .plane.tar .m{ position:absolute; box-sizing:border-box; width:20cqw; height:20cqw; transform:translate(-50%,-50%); display:grid; place-items:center; overflow:hidden;
     border:max(1.5px,1.8cqw) solid var(--c); border-radius:24%; background:var(--panel); font-size:11cqw; line-height:1; font-style:normal; pointer-events:none; }
   .plane.tar .m img, #strip .sib img, #ghosts .emoji img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:18%; }
-  .plane.tar .m.st-idle, .plane.tar .m.st-wait{ opacity:.75; }
-  .plane.tar .m.sq{ border-style:dashed; border-color:#6d8cc4; background:#1a2b4d; }
-  .st-run{ --c:var(--run); } .st-unread{ --c:var(--new); } .st-err{ --c:var(--bad); } .st-wait{ --c:var(--muted); } .st-hot{ --c:var(--hot); } .st-idle{ --c:#4a608a; }
+  .plane.tar .m:not(.ready) > *, #strip .sib:not(.ready) > *:not(i){ filter:brightness(var(--notready)); }
+  .plane.tar .m.sq{ border-style:dashed; border-color:#6d8cc4; background:#1a2b4d; } .plane.tar .m.sq.ready{ border-color:var(--ink); }
+  .st-run{ --c:var(--run); } .st-unread{ --c:var(--ink); } .st-err{ --c:var(--bad); } .st-wait{ --c:var(--muted); } .st-hot{ --c:rgba(79,227,168,.45); } .st-idle{ --c:#4a608a; }
   .pip{ position:absolute; z-index:4; box-sizing:border-box; height:max(15px,calc(var(--S)*.03)); min-width:max(15px,calc(var(--S)*.03)); padding:0 3px; border-radius:99px; border:1.5px solid var(--bg);
     display:grid; place-items:center; font:800 max(9px,calc(var(--S)*.0165))/1 -apple-system,system-ui,sans-serif; white-space:nowrap; pointer-events:none; }
-  .pip.n{ top:-9px; right:-9px; background:var(--new); color:#1c0b3d; box-shadow:0 0 8px rgba(183,140,255,.7); }
+  .pip.n{ top:-9px; right:-9px; background:var(--ink); color:#14203a; }
   .pip.e{ top:-9px; left:-9px; background:var(--bad); color:#fff; } .pip.e.r{ left:auto; right:-9px; }
   .pip.q{ bottom:-5px; right:-9px; background:var(--panel2); color:var(--ink); border-color:var(--rule); }
   /* a plane as the last square of the row: its latest response and the composer (moved in here), nothing else */
@@ -857,7 +861,7 @@
 <body>
   <header id="hdr">
     <button id="back" style="display:none">‹</button>
-    <button id="unreadbtn" style="display:none" title="✉ mark unread: back to the tarmac, with the purple dot left on">✉</button>
+    <button id="unreadbtn" style="display:none" title="✉ mark unread: back to the tarmac, where it stays bright (ready)">✉</button>
     <img id="hdr-icon" alt="">
     <b id="hdr-title">✈ airport</b>
     <span id="badges"></span>
@@ -1153,7 +1157,7 @@ function fmtFly(ms){
 // undefined leaked here and made never-flown planes blink green on render parity (7/18)
 function isUnread(s){
   if (s.markedUnread) return true;   // ✉ marked unread by hand: stays until the plane is opened again
-  if (sqOn && s === sessions()[sqOn]) return false;   // its square is in front of you (other devices still see the dot until you leave it)
+  if (sqOn && s === sessions()[sqOn]) return false;   // its square is in front of you (other devices still see it ready until you leave it)
   if (s.kind === "note") return (s.editedAt || 0) > (s.seenAt || 0);  // edited on another device
   if (s.kind === "ember") return ((s.em && s.em.ended) || 0) > (s.seenAt || 0);   // finished since you looked
   return !s.running && s.lastRunEndedAt && s.lastRunEndedAt > (s.seenAt || 0);
@@ -1309,7 +1313,7 @@ function openSession(id, restore){
 function closeSession(next){   // next = hop straight to a neighbour (the strip), through the same checks
   if (view && exp[view] && exp[view].editing && !closeEditor()) return;  // unsaved file edit — user kept it
   closeTerm();
-  flushNote();  // pending note autosave lands before seenAt, so no false unread dot
+  flushNote();  // pending note autosave lands before seenAt, so it isn't falsely ready
   placePut(p => { p.plane = null; });
   if (view) patch({ sessions: { [view]: { seenAt: Date.now() } } });
   stopModeSafe();
@@ -1318,7 +1322,7 @@ function closeSession(next){   // next = hop straight to a neighbour (the strip)
   next ? openSession(next) : render();
 }
 
-// ✉ mark unread / read, like Gmail. The mark is in the shared doc, so every device shows the dot; only
+// ✉ mark unread / read, like Gmail. The mark is in the shared doc, so it's bright on every device; only
 // opening the plane (closing it doesn't count) clears it. Read = drop the mark and the plane's new output too.
 function markUnread(id, on){
   patch({ sessions: { [id]: on ? { markedUnread: Date.now() } : { markedUnread: null, seenAt: Date.now() } } });
@@ -1752,7 +1756,8 @@ function tally(f){
   for (const id of allIn(f)) { const s = sess(id); c.all++; if (failedNew(s)) c.err++; else if (isUnread(s)) c.unread++; if (stateOf(id) === "run") c.run++; c.q += queuedIn(s); }
   return c;
 }
-const tallyWords = (f) => { const c = tally(f); return [c.all + (c.all === 1 ? " tile" : " tiles"), c.err && c.err + " failed", c.unread && c.unread + " unread", c.run && c.run + " flying", c.q && c.q + " queued"].filter(Boolean).join(" · "); };
+const isReady = (id) => isTar(id) ? allIn(id).some((k) => isUnread(sess(k))) : !!isUnread(sess(id));   // full brightness; a tarmac: something in it is
+const tallyWords = (f) => { const c = tally(f); return [c.all + (c.all === 1 ? " tile" : " tiles"), c.err && c.err + " failed", c.unread && c.unread + " ready", c.run && c.run + " flying", c.q && c.q + " queued"].filter(Boolean).join(" · "); };
 const tallyHTML = (f) => { const c = tally(f); return [["err", "!"], ["unread", "●"], ["run", "✈"], ["q", "⏭"]].filter(([k]) => c[k]).map(([k, g]) => `<span class="c-${k}">${g}${c[k]}</span>`).join(""); };
 const tileIcon = (id) => { const s = sess(id); return iconImg(id, s, "") + `<span class="g">${esc(s.kind === "note" ? s.emoji || "📝" : s.kind === "ember" ? s.emoji || (s.em || {}).emoji || "🔥" : emojiFor(id, s))}</span>`; };
 
@@ -1955,6 +1960,7 @@ function dressTile(el, id, s){
   el.classList.toggle("running", !isTile && !!s.running);
   el.classList.toggle("hot", !isTile && !s.running && isHot(s));
   el.classList.toggle("offline", !isTile && (s.state === "offline" || !hostUp(s.host)));
+  el.classList.toggle("ready", isReady(id));
   el.classList.toggle("sel", selected.has(id));
   el.classList.toggle("lifted", !!(tarDrag && tarDrag.ids.includes(id)));
   el.classList.toggle("drop", !!(tarDrag && tarDrag.hit && tarDrag.hit.into === id));
@@ -1976,7 +1982,7 @@ function dressTile(el, id, s){
   if (isT) {   // its face is a tiny picture of the real thing: everything where it's parked, ringed by its state
     const ks = parkedOn(id), c = tally(id);
     el.title = name + " — " + tallyWords(id);
-    html = ks.map((k) => { const [x, y] = spot(k); return `<i class="m ${isTar(k) ? "sq" : "st-" + stateOf(k)}" style="left:${(8 + clampX(x) * 84).toFixed(1)}%;top:${(8 + clampY(y) * 84).toFixed(1)}%">${isTar(k) ? "" : tileIcon(k)}</i>`; }).join("")
+    html = ks.map((k) => { const [x, y] = spot(k); return `<i class="m ${isTar(k) ? "sq" : "st-" + stateOf(k)}${isReady(k) ? " ready" : ""}" style="left:${(8 + clampX(x) * 84).toFixed(1)}%;top:${(8 + clampY(y) * 84).toFixed(1)}%">${isTar(k) ? "" : tileIcon(k)}</i>`; }).join("")
       + (c.unread ? `<div class="pip n">${c.unread}</div>` : "") + (c.err ? `<div class="pip e">!</div>` : "") + (c.q ? `<div class="pip q">⏭${c.q}</div>` : "")
       + `<div class="cap"><div class="name">${esc(name)}</div></div>`;
     if (el._in != null && ks.length > el._in) tarPop(el);   // something just landed in it
@@ -1994,11 +2000,11 @@ function dressTile(el, id, s){
       ? ["ember", emSt, em.total ? (em.done || 0) + "/" + em.total : em.done || "", em.ended ? ago(em.ended) : "", em.msg || ""]
       : isNote ? ["note", s.editedAt ? ago(s.editedAt) : "new"]
       : [s.host || "?", off ? "host down" : s.state === "offline" ? "offline" : "", tokTxt, s.running ? "" : fmtTok(s.totalTokens), meta, !s.running && isHot(s) ? "hot" : "",
-         qn ? `⏭${qn} queued` : "", bad ? "failed: " + String(s.lastError).slice(0, 120) : isUnread(s) ? "unread" : "",
+         qn ? `⏭${qn} queued` : "", bad ? "failed: " + String(s.lastError).slice(0, 120) : isUnread(s) ? "ready" : "",
          wake === "wait" ? String(s.wakeWait) : wake === "due" ? `⏰ wake due (every ${wEvery}m)`
          : wake ? `⏰ every ${wEvery}m · next in ${fmtWake(wLeft)}` : ""]).filter(Boolean).join(" · ");
     html = `
-        ${isEmber && s.frame && (emSt === "unreachable" || emSt === "stalled") ? `<div class="empip ${emSt}" title="${emSt === "unreachable" ? "can't reach this ember: its page may be frozen" : "this ember stopped sending heartbeats: its work may have died"}">${emSt === "unreachable" ? "⚠" : "zz"}</div>` : ""}${bad ? '<div class="pip e r">!</div>' : isUnread(s) ? '<div class="unread"></div>' : ""}${wake ? `<div class="wake">${s.pumpText && String(s.pumpText).trim() ? "⛽" : "⏰"}</div>` : ""}
+        ${isEmber && s.frame && (emSt === "unreachable" || emSt === "stalled") ? `<div class="empip ${emSt}" title="${emSt === "unreachable" ? "can't reach this ember: its page may be frozen" : "this ember stopped sending heartbeats: its work may have died"}">${emSt === "unreachable" ? "⚠" : "zz"}</div>` : ""}${bad ? '<div class="pip e r">!</div>' : ""}${wake ? `<div class="wake">${s.pumpText && String(s.pumpText).trim() ? "⛽" : "⏰"}</div>` : ""}
         ${isEmber && s.frame && s.url ? `<div class="eframe"><iframe src="${esc(s.url)}" tabindex="-1" scrolling="no" referrerpolicy="no-referrer" title="${esc(name)}"></iframe></div>`
         : isNote ? `<div class="paper"><div class="ntext">${noteHTML(s.text)}</div></div>`
         : `<div class="emoji">${isNote ? "" : iconImg(id, s, "picon")}<span class="eglyph">${esc(isEmber ? s.emoji || em.emoji || "🔥" : emojiFor(id, s))}</span></div>`}
@@ -2087,7 +2093,7 @@ function dissolveTarmac(f){   // its tiles move up a level; no plane is ever del
 }
 function readTarmac(f){
   const ids = allIn(f).filter((id) => isUnread(sess(id))), was = {}, mp = {};
-  if (!ids.length) return say("Nothing unread in there");
+  if (!ids.length) return say("Nothing ready in there");
   for (const id of ids) { const s = sess(id); was[id] = { markedUnread: s.markedUnread || null, seenAt: s.seenAt || null }; mp[id] = { markedUnread: null, seenAt: Date.now() }; }
   patch({ sessions: mp });
   say(`Marked ${ids.length} read`, () => patch({ sessions: stillHere(was) }));
@@ -2150,7 +2156,7 @@ function renderStrip(){
   el.classList.toggle("on", !!f);
   if (!f) return;
   const h = `<button class="fbtn" data-move title="move it to another tarmac">▦ ${esc(tarName(f))} ▾</button>` + parkedOn(f).filter((k) => !isTar(k)).map((k) => { const st = stateOf(k);
-    return `<button class="sib st-${st}${k === view ? " cur" : ""}" data-sib="${esc(k)}" title="${esc(nameOf(k))}">${tileIcon(k)}${st === "err" || st === "unread" ? "<i></i>" : ""}</button>`; }).join("");
+    return `<button class="sib st-${st}${isReady(k) ? " ready" : ""}${k === view ? " cur" : ""}" data-sib="${esc(k)}" title="${esc(nameOf(k))}">${tileIcon(k)}${st === "err" ? "<i></i>" : ""}</button>`; }).join("");
   if (el._html === h) return;
   el._html = h; el.innerHTML = h;
   const c = el.querySelector(".cur");
@@ -2162,7 +2168,7 @@ $("strip").addEventListener("click", (e) => {
   else if (e.target.closest("[data-move]") && view) moveSheet(view);
 });
 
-// ---- fingers: tap opens · hold flips the purple dot · move drags · drag on empty tarmac selects · a neighbour slides in when tapped or pulled ----
+// ---- fingers: tap opens · hold flips ready (bright / dim) · move drags · drag on empty tarmac selects · a neighbour slides in when tapped or pulled ----
 function flipUnread(id){
   if (isTar(id)) return readTarmac(id);
   const s = sess(id); if (s && Object.keys(s).length) markUnread(id, !isUnread(s));
@@ -2177,7 +2183,7 @@ tarmacEl.addEventListener("pointerdown", (e) => {
   if (tile) {
     e.preventDefault();
     tarPress = { pid: e.pointerId, id: tile.dataset.id, sx: e.clientX, sy: e.clientY, toggle: tarKeys(e) };
-    // ✉ long-press a tile (held still ~½ s) flips its purple dot: mark unread / mark read
+    // ✉ long-press a tile (held still ~½ s) flips it bright / dim: mark unread / mark read
     if (e.pointerType !== "mouse") tarPress.lp = setTimeout(() => { if (tarPress && !tarDrag) { tarPress.held = true; buzz(15); flipUnread(tarPress.id); } }, 500);
     return;
   }
@@ -2192,7 +2198,7 @@ tarmacEl.addEventListener("contextmenu", (e) => {   // right-click = the same fl
 });
 tarmacEl.addEventListener("pointermove", (e) => {
   if (tarPress && e.pointerId === tarPress.pid) {
-    if (tarPress.held || (!tarDrag && Math.hypot(e.clientX - tarPress.sx, e.clientY - tarPress.sy) < 8)) return;   // a long-press already flipped the dot: lifting off shouldn't drag
+    if (tarPress.held || (!tarDrag && Math.hypot(e.clientX - tarPress.sx, e.clientY - tarPress.sy) < 8)) return;   // a long-press already flipped it: lifting off shouldn't drag
     if (!tarDrag && !startCarry()) return;
     return carry(e.clientX, e.clientY);
   }
