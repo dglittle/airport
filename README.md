@@ -393,7 +393,8 @@ a minimal example and a client) is at
   as `em`, at most every 2 s and only on change. The tile shows the status,
   `done/total` and a progress bar. A running ember whose heartbeat is over 90 s
   old shows as **stalled**. One the tower can't reach shows as **unreachable**,
-  and the tower retries with backoff.
+  and the tower retries with backoff. The ring stays muted while it runs and
+  once you've looked; a new finish or trouble shows at full brightness.
 - **A live tile** (`frame: true`, e.g. `tarmac.js set <tile> frame=true`): instead of
   its picture, the tile shows the ember's own page in a small iframe. The iframe is laid out at a fixed
   260×260 CSS px and scaled to the tile, and it ignores the pointer, so the tile still drags and opens.

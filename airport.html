@@ -164,6 +164,8 @@
   .plane.offline:not(.ready) > .cap{ filter:grayscale(.9) brightness(var(--notready-name)); }
   :where(.plane).ready{ --ring:var(--ink); }   /* loses to the hot, flying and ember rings */
   .plane.offline.ready{ --ring:repeating-conic-gradient(var(--ink) 0 5deg,transparent 0 15deg); }
+  .plane.ember:not(.ready):not(.bad){ --ring:conic-gradient(rgba(224,122,44,.42) calc(var(--e,0)*1turn),rgba(224,122,44,.14) 0); box-shadow:none; }
+  .plane.ember.done:not(.ready):not(.bad){ --ring:rgba(79,227,168,.42); }
   .plane.hot:not(.ready){ --ring:conic-gradient(rgba(79,227,168,.12) calc((1 - var(--h,1))*1turn),rgba(79,227,168,.45) 0); box-shadow:none; }
   /* multi-select: drag on empty tarmac = rubber band; selected planes move as a group */
   .plane.sel{ outline:calc(var(--S)*0.004) solid var(--accent); outline-offset:calc(var(--S)*0.005); }
