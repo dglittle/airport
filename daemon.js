@@ -541,6 +541,7 @@ function run(cmd, attempt = 0) {
   if (forking) args.push("--fork-session");
 
   const env = { ...process.env };
+  env.AIRPORT_PLANE = id; // who's flying: tarmac.js marks the planes this one makes as its own
   delete env.ANTHROPIC_API_KEY; // subscription runs only — never bill cash by accident
   if (cmd.meta.useMemory === false) env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1";
   // token: a plane may pin one (meta.token, 1-based, like its model); unpinned
@@ -762,6 +763,7 @@ function runCodex(cmd, cwd, remapped, model) {
   const args = resumable ? ["exec", "resume", ...common, thread0, "-"] : ["exec", ...common, "-C", cwd, "-"];
 
   const env = { ...process.env };
+  env.AIRPORT_PLANE = id;
   delete env.CODEX_API_KEY; delete env.OPENAI_API_KEY; // the ChatGPT login only — never bill an API key by accident
   if (fresh)
     addBox(id, "tool", (cmd.meta.sidHost && cmd.meta.sidHost !== HOST_NAME && thread0
@@ -898,6 +900,7 @@ function termOpen(m) {
     : ["script", ["-qfc", shell + " -il", "/dev/null"]];
   const env = { ...process.env, TERM: "xterm-256color" };
   delete env.ANTHROPIC_API_KEY;
+  delete env.AIRPORT_PLANE; // a person's typing here, not the plane this crew may have been started by
   let child;
   try { child = spawn(bin, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] }); }
   catch (e) { towerSend({ type: "term-exit", termId: m.termId, error: "spawn: " + e.message }); return; }

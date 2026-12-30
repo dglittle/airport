@@ -1011,7 +1011,7 @@ function transcribeVocab() {
   const ss = Object.entries(doc[0].sessions || {}).filter(([, s]) => s);
   const words = new Set();
   if (process.env.AIRPORT_OWNER) words.add(process.env.AIRPORT_OWNER);
-  for (const [id] of ss) words.add(id);
+  for (const [id, s] of ss) if (s.kind !== "tarmac") words.add(id);   // (a ▦ tarmac's id is random; its title counts)
   for (const [id, s] of ss) {
     const t = String(s.title || (s.em && s.em.title) || "").replace(/[^\p{L}\p{N} #+._-]/gu, " ").replace(/\s+/g, " ").trim();
     if (t && t.toLowerCase() !== id) words.add(t.slice(0, 40));
@@ -1067,7 +1067,7 @@ function dictVocab() {
   const add = (w) => { w = String(w || "").replace(/[^\p{L}\p{N}#._\- ]+/gu, "").trim();
     if (w.length > 1 && w.length < 30 && !words.has(w.toLowerCase())) words.set(w.toLowerCase(), w); };
   const ss = Object.entries(doc[0].sessions || {}).filter(([, s]) => s);
-  for (const [id] of ss) add(id);
+  for (const [id, s] of ss) if (s.kind !== "tarmac") add(id);
   for (const [, s] of ss) add(s.title || (s.em && s.em.title));
   return { owner: process.env.AIRPORT_OWNER || "", words: [...words.values()].slice(0, 80) };
 }

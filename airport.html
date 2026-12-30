@@ -61,17 +61,46 @@
   header .stat.bad .dot{ background:var(--bad); }
   @keyframes pulse{ 0%,100%{opacity:1} 50%{opacity:.35} }
 
-  /* ---------- the tarmac — non-scrolling; the APRON is a square and EVERYTHING
+  /* ---------- the tarmac — non-scrolling; each APRON is a square and EVERYTHING
      on it is sized as a fraction of the square's side (--S), so the field looks
      spatially IDENTICAL on a phone and a desktop — same places, same relative
      sizes, just bigger. That's the spatial-memory contract. ---------- */
   #tarmac{ flex:1 1 auto; position:relative; overflow:hidden; touch-action:none; display:none; }
   #tarmac.on{ display:block; }
-  #apron{ position:absolute; border:calc(var(--S,300px)*0.006) dashed var(--rule); border-radius:calc(var(--S,300px)*0.035); }
+  /* #rail holds one square per tarmac in the row (the airport, then the one you opened, then one inside that…),
+     all the same size; the row slides so the current one is in the middle and its neighbours peek in, dimmed. */
+  #rail{ position:absolute; left:0; top:0; will-change:transform; transition:transform .38s cubic-bezier(.3,.85,.3,1); }
+  #rail.held{ transition:none; }
+  @media (prefers-reduced-motion:reduce){ #rail{ transition:none; } }
+  .apron{ position:absolute; width:var(--S); height:var(--S); border:calc(var(--S,300px)*0.006) dashed var(--rule); border-radius:calc(var(--S,300px)*0.035);
+    transition:opacity .3s, border-color .3s; }
+  .apron.sub{ background:#0f1a2e; border-color:#3a5384; }
+  .apron.off{ opacity:.55; cursor:pointer; }
+  .carrying .apron.off{ opacity:.9; }
+  .apron.target{ border-color:var(--accent); }
+  .apron.in{ animation:tarin .3s cubic-bezier(.2,.8,.3,1); } @keyframes tarin{ from{ opacity:0; translate:var(--ix,0) var(--iy,0); } }
+  .apron > .tiles{ position:absolute; inset:0; }
+  .apron > .nobody{ position:absolute; inset:0; display:grid; place-items:center; padding:0 16%; text-align:center; color:var(--dim); font-size:13px; line-height:1.5; pointer-events:none; }
+  .apron > .legend{ position:absolute; z-index:6; top:0; left:calc(var(--S)*.05); transform:translateY(-54%); display:flex; align-items:center; gap:8px;
+    height:22px; padding:0 9px; border-radius:11px; background:#22365c; color:var(--ink); font-size:12px; font-weight:700; white-space:nowrap; pointer-events:none; max-width:86%; }
+  .legend .nm{ overflow:hidden; text-overflow:ellipsis; }
+  .legend .cnt{ font:11px ui-monospace,Menlo,monospace; display:flex; gap:6px; flex:0 0 auto; }
+  .legend .c-err{ color:#ff8f8f; } .legend .c-unread{ color:var(--new); } .legend .c-run{ color:var(--run); } .legend .c-q{ color:var(--muted); }
+  .apron > .legend.bot{ top:auto; bottom:0; transform:translateY(54%); }
+  .apron > .legend.rt{ left:auto; right:calc(var(--S)*.05); }
+  .apron > .legend.lf{ left:6px; } .legend.lf button{ order:-1; }   /* maybe only its first 60px show: the ✕ goes there */
+  .legend button{ pointer-events:auto; position:relative; border:0; background:none; color:var(--muted); font-size:13px; padding:0 2px 0 4px; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .legend button::after{ content:""; position:absolute; inset:-12px -14px; }
+  #taredge{ position:absolute; z-index:8; pointer-events:none; opacity:0; transition:opacity .2s; }
+  #taredge.on{ opacity:1; }
+  #taredge.t{ left:0; right:0; top:0; height:var(--z); background:linear-gradient(rgba(232,161,60,.55),transparent); }
+  #taredge.b{ left:0; right:0; bottom:0; height:var(--z); background:linear-gradient(transparent,rgba(232,161,60,.55)); }
+  #taredge.l{ top:0; bottom:0; left:0; width:var(--z); background:linear-gradient(90deg,rgba(232,161,60,.55),transparent); }
+  #taredge.r{ top:0; bottom:0; right:0; width:var(--z); background:linear-gradient(90deg,transparent,rgba(232,161,60,.55)); }
   /* self-contained tile: picture (or emoji) + name INSIDE the ⅛-side square. The border is a
      RING that means time/progress: it sweeps while flying (one lap = 10 min), drains over the hot
      hour, fills with an ember's done/total, and goes dashed when offline. --ring is painted into the
-     transparent border (border-box) under the panel (padding-box); --f/--h/--e come from renderTarmac. */
+     transparent border (border-box) under the panel (padding-box); --f/--h/--e come from dressTile. */
   .plane{
     position:absolute; width:calc(var(--S)*0.125); height:calc(var(--S)*0.125);
     transform:translate(-50%,-50%); container-type:size;
@@ -90,7 +119,7 @@
      baseline. The card is a .paper child so the selection outline, unread dot and drag shadow stay on .plane. */
   .plane.note{ --lh:10.5cqw; border-width:0; background:none; border-radius:5%; padding:0;
     box-shadow:0 calc(var(--S)*.004) calc(var(--S)*.012) rgba(0,0,0,.55); }
-  .plane.note.dragging{ box-shadow:0 calc(var(--S)*.02) calc(var(--S)*.05) rgba(0,0,0,.7); }
+  #ghosts .plane.note{ box-shadow:0 calc(var(--S)*.02) calc(var(--S)*.05) rgba(0,0,0,.7); }
   .plane > .paper{ position:absolute; inset:0; border-radius:inherit; pointer-events:none; background:
       linear-gradient(170deg,rgba(255,255,255,.14),rgba(120,80,20,.10)),                      /* light falloff */
       linear-gradient(90deg,transparent 13.4%,rgba(205,60,55,.62) 13.4% 14.6%,transparent 0),  /* red margin */
@@ -118,19 +147,18 @@
   .plane.offline > .emoji, .plane.offline > .cap{ filter:grayscale(.9) brightness(.62); }
   /* multi-select: drag on empty tarmac = rubber band; selected planes move as a group */
   .plane.sel{ outline:calc(var(--S)*0.004) solid var(--accent); outline-offset:calc(var(--S)*0.005); }
-  #selbox{ position:absolute; display:none; border:1px dashed var(--accent); background:rgba(232,161,60,.08);
+  .selbox{ position:absolute; display:none; border:1px dashed var(--accent); background:rgba(232,161,60,.08);
     border-radius:4px; pointer-events:none; z-index:5; }
-  #selbox.on{ display:block; }
-  /* the selection's own chip, floating at the apron's bottom-left (mirror of ＋): it never
-     touches the header, so selecting doesn't reflow the page (the header used to grow a line) */
-  #selchip{ position:absolute; left:calc(var(--S)*0.02); bottom:calc(var(--S)*0.035); z-index:6; display:none;
-    align-items:center; gap:4px; padding:0 2px 0 10px; height:30px; border-radius:15px;
+  /* the selection's own chip, floating at the bottom: it never touches the header, so selecting
+     doesn't reflow the page (the header used to grow a line) */
+  #selchip{ position:absolute; left:50%; transform:translateX(-50%); bottom:10px; z-index:9; display:none;
+    align-items:center; gap:4px; padding:0 2px 0 12px; height:36px; border-radius:18px;
     background:rgba(11,18,32,.9); border:1px solid var(--accent); color:var(--accent);
     font:12px ui-monospace,Menlo,monospace; white-space:nowrap; -webkit-user-select:none; user-select:none; }
   #selchip.on{ display:flex; }
   #selchip button{ background:none; border:0; color:var(--ink); font-size:15px; width:28px; height:28px; padding:0;
     border-radius:50%; cursor:pointer; -webkit-tap-highlight-color:transparent; }
-  .plane.dragging{ box-shadow:0 calc(var(--S)*0.015) calc(var(--S)*0.05) rgba(0,0,0,.6); }
+  #selchip #selgroup{ width:auto; padding:0 10px; margin-left:6px; border-radius:14px; background:var(--accent); color:#22190a; font:700 13px -apple-system,system-ui,sans-serif; }
   .plane .unread{
     position:absolute; top:calc(var(--S)*-0.012); right:calc(var(--S)*-0.012);
     width:calc(var(--S)*0.03); height:calc(var(--S)*0.03); border-radius:50%;
@@ -174,7 +202,7 @@
   /* ⏭n queued, bottom-right */
   /* 🔥 live ember tile (s.frame): the ember's own page in a small iframe instead of the picture. The iframe is laid out at
      a fixed 260×260, so an ember can tell it's on the tarmac and switch to a compact dashboard, and it is scaled down to
-     the tile (--fk, set by renderTarmac). pointer-events:none, so the tile still drags, selects and opens as usual. */
+     the tile (--fk, set by dressTile). pointer-events:none, so the tile still drags, selects and opens as usual. */
   .plane > .eframe{ position:absolute; inset:0; overflow:hidden; border-radius:calc(var(--S)*0.0175); background:#04070c; }
   .plane > .eframe iframe{ position:absolute; left:0; top:0; width:260px; height:260px; border:0; transform-origin:0 0;
     transform:scale(var(--fk,.3)); pointer-events:none; }
@@ -190,7 +218,7 @@
   .plane .empip.unreachable{ background:var(--bad); color:#fff; }
   .plane .empip.stalled{ background:var(--run); color:#2a1800; }
   .plane.ember.gone > .eframe{ filter:grayscale(.85) brightness(.55); }
-  .plane.ember:not(.dragging):has(> .eframe){ box-shadow:none; }
+  .plane.ember:has(> .eframe){ box-shadow:none; }
   .plane.ember > .eframe{ border-radius:18%; }
   .plane .qn{ position:absolute; right:4%; bottom:4%; z-index:2; font:700 max(8px,11cqw)/1.1 ui-monospace,Menlo,monospace;
     padding:.14em .36em; border-radius:999px; background:var(--panel2); color:var(--ink); border:1px solid var(--rule); }
@@ -203,7 +231,7 @@
     font-size:max(10px,calc(var(--S)*0.0165)); font-weight:600; color:var(--ink); line-height:1.2;
     max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   }
-  #addplane{
+  .addplane{
     position:absolute; right:calc(var(--S)*0.02); bottom:calc(var(--S)*0.02);
     width:calc(var(--S)*0.09); height:calc(var(--S)*0.09);
     border-radius:50%; border:calc(var(--S)*0.004) solid var(--accent);
@@ -211,6 +239,52 @@
     color:var(--accent); font-size:calc(var(--S)*0.05); cursor:pointer; -webkit-tap-highlight-color:transparent;
     display:flex; align-items:center; justify-content:center; padding:0;
   }
+  .apron.off .addplane{ pointer-events:none; }
+  /* ▦ a tarmac on the tarmac: its face is a tiny picture of the real thing, everything where it's parked, each ringed
+     by its state; the pips add up what's inside, however deep: unread top-right, failed top-left, queued bottom-right */
+  .plane.tar{ background:#101c33; border:max(1.5px,calc(var(--S)*.004)) dashed #6d8cc4; border-radius:12%; }
+  .plane.tar.opent{ border-color:var(--accent); border-style:solid; } .plane.tar.opent .name{ color:var(--accent); }
+  .plane.tar .m{ position:absolute; box-sizing:border-box; width:20cqw; height:20cqw; transform:translate(-50%,-50%); display:grid; place-items:center; overflow:hidden;
+    border:max(1.5px,1.8cqw) solid var(--c); border-radius:24%; background:var(--panel); font-size:11cqw; line-height:1; font-style:normal; pointer-events:none; }
+  .plane.tar .m img, #strip .sib img, #ghosts .emoji img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:18%; }
+  .plane.tar .m.st-idle, .plane.tar .m.st-wait{ opacity:.75; }
+  .plane.tar .m.sq{ border-style:dashed; border-color:#6d8cc4; background:#1a2b4d; }
+  .st-run{ --c:var(--run); } .st-unread{ --c:var(--new); } .st-err{ --c:var(--bad); } .st-wait{ --c:var(--muted); } .st-hot{ --c:var(--hot); } .st-idle{ --c:#4a608a; }
+  .pip{ position:absolute; z-index:4; box-sizing:border-box; height:max(15px,calc(var(--S)*.03)); min-width:max(15px,calc(var(--S)*.03)); padding:0 3px; border-radius:99px; border:1.5px solid var(--bg);
+    display:grid; place-items:center; font:800 max(9px,calc(var(--S)*.0165))/1 -apple-system,system-ui,sans-serif; white-space:nowrap; pointer-events:none; }
+  .pip.n{ top:-9px; right:-9px; background:var(--new); color:#1c0b3d; box-shadow:0 0 8px rgba(183,140,255,.7); }
+  .pip.e{ top:-9px; left:-9px; background:var(--bad); color:#fff; } .pip.e.r{ left:auto; right:-9px; }
+  .pip.q{ bottom:-5px; right:-9px; background:var(--panel2); color:var(--ink); border-color:var(--rule); }
+  .plane.lifted{ opacity:.12; }
+  .plane.drop{ transform:translate(-50%,-50%) scale(1.22); transition:transform .15s; z-index:5; filter:brightness(1.35); box-shadow:0 0 0 3px var(--accent),0 0 26px rgba(232,161,60,.75); }
+  .plane.pop{ animation:tarpop .3s; } @keyframes tarpop{ 40%{ scale:1.18; } }
+  #ghosts{ position:fixed; inset:0; pointer-events:none; z-index:190; }
+  #ghosts:empty{ display:none; }
+  #ghosts .plane{ position:fixed; box-shadow:0 8px 22px rgba(0,0,0,.65); transition:scale .15s; animation:none; }
+  #ghosts .cap{ display:none; }
+  /* the bar that says what just moved, with undo */
+  #say{ position:fixed; z-index:210; top:48px; left:10px; right:10px; margin:0 auto; width:fit-content; display:none; align-items:center; gap:10px;
+    background:#e3ecf7; color:#14203a; border-radius:12px; padding:8px 12px; font-size:13px; font-weight:600; line-height:1.3; box-shadow:0 6px 24px rgba(0,0,0,.5); }
+  #say.on{ display:flex; }
+  #say button{ flex:0 0 auto; border:0; background:#14203a; color:#fff; border-radius:8px; font-weight:700; font-size:13px; padding:7px 11px; cursor:pointer; }
+  /* on a sub-tarmac the title is the way up: ✈ airport › Lay of the land › Reviews (above ‹'s wide tap area) */
+  header b.crumbs{ position:relative; z-index:1; display:flex; align-items:center; white-space:nowrap; overflow-x:auto; scrollbar-width:none; }
+  @media (max-width:600px){ header b.crumbs{ flex:1 1 0; min-width:60px; } }   /* the rest of row 1 stays on row 1 */
+  header b.crumbs::-webkit-scrollbar, #strip::-webkit-scrollbar{ display:none; }
+  header .crumb{ border:0; padding:5px 5px; color:var(--muted); font-size:13px; font-weight:600; }
+  header .crumb.cur{ color:var(--ink); font-weight:700; } header .crumbs i{ color:var(--dim); font-style:normal; }
+  /* a plane that's on its own tarmac: which one, and its neighbours, on top of its page */
+  #strip{ flex:0 0 auto; display:none; align-items:center; gap:7px; padding:5px 8px; border-bottom:1px solid var(--rule); overflow-x:auto; scrollbar-width:none; -webkit-user-select:none; user-select:none; }
+  #strip.on{ display:flex; }
+  #strip .fbtn{ flex:0 0 auto; height:32px; border-radius:8px; border:1px solid var(--rule); background:var(--panel2); color:var(--ink); font-size:12px; font-weight:600; padding:0 9px;
+    max-width:46vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
+  #strip .sib{ position:relative; box-sizing:border-box; flex:0 0 32px; height:32px; border-radius:22%; border:2px solid var(--c); background:var(--panel); padding:0; font-size:16px; line-height:1; display:grid; place-items:center;
+    color:var(--ink); cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  #strip .sib.cur{ outline:2px solid var(--ink); outline-offset:1.5px; margin:0 3px; }
+  #strip .sib i{ position:absolute; top:-5px; right:-5px; width:11px; height:11px; box-sizing:border-box; border-radius:50%; background:var(--c); border:2px solid var(--bg); }
+  .sheet .opt{ display:block; width:100%; text-align:left; min-height:44px; margin-top:7px; border-radius:10px; border:1px solid var(--rule); background:var(--panel2); color:var(--ink); font-size:14px; font-weight:600; padding:9px 12px; cursor:pointer; }
+  .sheet .opt small{ display:block; font-weight:400; font-size:12px; color:var(--muted); margin-top:1px; }
+  .sheet .opt.on{ border-color:var(--accent); }
   .emptytarmac{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:13px; pointer-events:none; }
   /* allowance gauge — lives in the header bar, one span per account */
   /* box meter: RAM · swap · ✻ claude processes + their RSS (tower pushes {type:"mem"} every 10 s) */
@@ -764,6 +838,8 @@
     <span class="hbreak"></span>
     <span id="dash" class="off"><span id="cockpit"></span><span id="gauge"></span><span id="mem"></span></span>
     <span class="stat" id="stat"><span class="dot"></span><span id="stat-txt">…</span><span id="pv" title="page version: the tower stamps this when it serves the page; compare with what a plane says is live"></span></span>
+    <button id="tarask" style="display:none" title="ask the plane that made these how they're doing">💬</button>
+    <button id="tarmore" style="display:none" title="this tarmac: rename, mark read, move, remove" aria-label="this tarmac">⋯</button>
     <button id="trimbtn" style="display:none" title="✂ trim: shrink this plane's context">✂</button>
     <button id="termbtn" style="display:none" title="terminal at this session's cwd">&gt;_</button>
     <button id="filesbtn" style="display:none" title="this plane's files">📁</button>
@@ -811,7 +887,11 @@
 </div>
 
 
-  <div id="tarmac"><div id="apron"><button id="addplane">＋</button><div id="selbox"></div><div id="selchip" title="drag any selected plane to move them together · tap empty tarmac or Esc to clear"><span id="selcount"></span><button id="selclear" aria-label="clear selection">✕</button></div></div><div class="emptytarmac" id="emptytarmac" style="display:none">no aircraft — roll one out with ＋</div></div>
+  <div id="tarmac"><div id="rail"></div><div class="emptytarmac" id="emptytarmac" style="display:none">no aircraft — roll one out with ＋</div><div id="taredge"></div>
+    <div id="selchip" title="drag any selected plane to move them together · tap empty tarmac or Esc to clear"><span id="selcount"></span><button id="selgroup" title="give these their own tarmac: each keeps its place">▦ group</button><button id="selclear" aria-label="clear selection">✕</button></div></div>
+  <div id="ghosts"></div>
+  <div id="say" role="status"><span></span><button>undo</button></div>
+  <div id="strip"></div>
 
   <div id="cols">
     <div id="explorer"></div>
@@ -1175,12 +1255,14 @@ function checkPageVer(){
 setInterval(checkPageVer, 5000);
 
 // ---------- header / views ----------
-$("back").addEventListener("click", () => closeSession());
+$("back").addEventListener("click", () => { if (view) closeSession(); else if (tarAt) tarGo(tarPath[tarAt - 1]); });
 $("unreadbtn").addEventListener("click", () => { const id = view; closeSession(); if (!view && sessions()[id]) markUnread(id, true); });
 $("gear").addEventListener("click", () => serverSheet());
 
 // restore = the page came back to the plane it had open (a reload), not you opening it: a ✉ mark stays
 function openSession(id, restore){
+  if (isTar(id)) return tarGo(id);
+  $("say").classList.remove("on");   // it would sit on the strip
   if (view !== id) closeTerm();
   view = id; editing = null; confirming = null;
   needPlane(id);
@@ -1192,7 +1274,7 @@ function openSession(id, restore){
   if (rel && !expState().sel) openFile(rel, (place().edits || {})[id]);
   setTimeout(() => { feedEl.scrollTop = feedEl.scrollHeight; }, 0);
 }
-function closeSession(){
+function closeSession(next){   // next = hop straight to a neighbour (the strip), through the same checks
   if (view && exp[view] && exp[view].editing && !closeEditor()) return;  // unsaved file edit — user kept it
   closeTerm();
   flushNote();  // pending note autosave lands before seenAt, so no false unread dot
@@ -1200,7 +1282,8 @@ function closeSession(){
   if (view) patch({ sessions: { [view]: { seenAt: Date.now() } } });
   stopModeSafe();
   if (phonePage) phoneHome();
-  view = null; render();
+  view = null;
+  next ? openSession(next) : render();
 }
 
 // ✉ mark unread / read, like Gmail. The mark is in the shared doc, so every device shows the dot; only
@@ -1210,6 +1293,8 @@ function markUnread(id, on){
 }
 function render(){
   if (view && !sessions()[view]) view = null; // deleted under us
+  if (view) { const t = $("hdr-title"); t._html = null; t.classList.remove("crumbs"); $("tarask").style.display = $("tarmore").style.display = "none"; }
+  renderStrip();
   $("unreadbtn").style.display = view ? "block" : "none";
   renderGauge();
   view ? renderSession() : renderTarmac();
@@ -1595,118 +1680,220 @@ $("gauge").addEventListener("click", (e) => { e.stopPropagation(); $("gaugetip")
 document.addEventListener("click", hideGaugeTip);
 window.addEventListener("resize", hideGaugeTip);
 
-// ---------- the tarmac (the square apron; everything scales with --S) ----------
-let dragState = null;
+// ---------- the tarmac: a row of same-size squares; everything scales with --S ----------
+// A tile may have folder = the id of a tarmac tile (kind "tarmac") it's parked on; no folder = the airport itself.
+// tarPath = the squares on screen, from the airport down; tarAt = the one in the middle. The rest sit left/right of
+// it (above/below on a tall screen) and slide in when tapped. x,y are always on the tile's own tarmac.
+let tarPath = [""], tarAt = 0, tarRestored = false;
+let tarPress = null, tarDrag = null, tarBand = null, tarPan = null;   // a finger on a tile · carrying tiles · rubber band · pulling a neighbour
 const selected = new Set();    // multi-select (rubber band / ⌘-click): these move as one
-let bandState = null;          // rubber band in progress: { sx, sy (apron px), moved, add, base:Set }
-const DISC = 0.125;            // disc side as a fraction of the apron side
-let APRON_S = 300;             // the apron's set side. Drag math MUST use this, not
+const DISC = 0.125;            // disc side as a fraction of the square's side
+let APRON_S = 300;             // the square's set side. Drag math MUST use this, not
                                // clientWidth (which excludes the border → release jump)
+let tarW = 0, tarH = 0, tarV = true, tarPitch = 0;   // the stage; tarV = tall screen: the squares slide up/down
+const here = () => tarPath[tarAt];
+const isTar = (id) => (sessions()[id] || {}).kind === "tarmac";
+// where a tile is really parked. A folder that's gone, isn't a tarmac or loops back = the airport: never lost
+function folderOf(id){
+  const ss = sessions(), f = (ss[id] || {}).folder || "";
+  if (!f || !isTar(f)) return "";
+  if (isTar(id)) for (let k = f, n = 0; k && isTar(k); k = ss[k].folder, n++) if (k === id || n > 50) return "";
+  return f;
+}
+const parkedOn = (f) => Object.keys(sessions()).filter((id) => sessions()[id] && folderOf(id) === f);
+const allIn = (f) => parkedOn(f).flatMap((id) => isTar(id) ? allIn(id) : [id]);   // everything inside, however deep
+const tarChain = (id) => { const c = []; for (let k = id; k && isTar(k); k = folderOf(k)) c.unshift(k); return ["", ...c]; };
+const tarName = (f) => f ? sess(f).title || f : "airport";
+const nameOf = (id) => { const s = sess(id); return s.kind === "ember" ? tileTitle(id, s) : s.title || id; };
+const spot = (id) => { const s = sess(id); return [typeof s.x === "number" ? s.x : 0.5, typeof s.y === "number" ? s.y : 0.5]; };
+const queuedIn = (s) => s.kind ? 0 : Object.values(s.messages || {}).filter((b) => b && b.queued && !b.synced).length;
+// the last turn failed (◼ by hand isn't a failure) and you haven't looked yet
+const failedNew = (s) => !s.kind && !s.running && !!s.lastError && !/^(interrupted|stopped)/.test(s.lastError) && !!isUnread(s);
+function stateOf(id){   // one word per tile, for the mini pictures and the sibling strip
+  const s = sess(id);
+  if (s.kind === "ember") { const st = emberStatus(s.em || {}); return ["failed", "stalled", "unreachable"].includes(st) ? "err" : isUnread(s) ? "unread" : ["running", "starting", "stopping"].includes(st) ? "run" : "idle"; }
+  return failedNew(s) ? "err" : isUnread(s) ? "unread" : s.running ? "run" : queuedIn(s) ? "wait" : !s.kind && isHot(s) ? "hot" : "idle";
+}
+function tally(f){
+  const c = { all: 0, err: 0, unread: 0, run: 0, q: 0 };
+  for (const id of allIn(f)) { const s = sess(id); c.all++; if (failedNew(s)) c.err++; else if (isUnread(s)) c.unread++; if (stateOf(id) === "run") c.run++; c.q += queuedIn(s); }
+  return c;
+}
+const tallyWords = (f) => { const c = tally(f); return [c.all + (c.all === 1 ? " tile" : " tiles"), c.err && c.err + " failed", c.unread && c.unread + " unread", c.run && c.run + " flying", c.q && c.q + " queued"].filter(Boolean).join(" · "); };
+const tallyHTML = (f) => { const c = tally(f); return [["err", "!"], ["unread", "●"], ["run", "✈"], ["q", "⏭"]].filter(([k]) => c[k]).map(([k, g]) => `<span class="c-${k}">${g}${c[k]}</span>`).join(""); };
+const tileIcon = (id) => { const s = sess(id); return iconImg(id, s, "") + `<span class="g">${esc(s.kind === "note" ? s.emoji || "📝" : s.kind === "ember" ? s.emoji || (s.em || {}).emoji || "🔥" : emojiFor(id, s))}</span>`; };
+
+// after anything moves: keep the middle one in the middle, drop squares that aren't in line any more
+function tarSettle(){
+  let f = here();
+  if (f && !isTar(f)) f = tarPath.slice(0, tarAt).reverse().find((k) => !k || isTar(k)) || "";
+  const rest = tarPath.slice(tarAt + 1), p = tarChain(f);
+  tarAt = p.length - 1;
+  for (const k of rest) { if (isTar(k) && folderOf(k) === p[p.length - 1]) p.push(k); else break; }
+  tarPath = p;
+}
+function tarGo(f){   // slide this one into the middle
+  const at = tarPath.indexOf(f);
+  if (at >= 0) tarAt = at; else { tarPath = tarChain(f); tarAt = tarPath.length - 1; }
+  selected.clear();
+  placePut((p) => { p.tar = here(); });
+  renderTarmac();
+}
+const tarSquare = (f) => [...$("rail").children].find((e) => e.dataset.tar === f);
+function planeEl(id){ const q = tarSquare(folderOf(id)); return q && [...q.querySelectorAll(".plane")].find((e) => e.dataset.id === id); }
+function railTo(px = 0){
+  const o = px - tarAt * tarPitch;
+  $("rail").style.transform = `translate(${(tarW - APRON_S) / 2 + (tarV ? 0 : o)}px,${(tarH - APRON_S) / 2 + (tarV ? o : 0)}px)`;
+}
+
 function renderTarmac(){
   cockpitOff();
   if (termOn || term) closeTerm();
   if (noteEd) destroyNote();
   hideEmber();
-  $("back").style.display = "none";
   $("termbtn").style.display = "none";
   $("trimbtn").style.display = "none";
-  $("hdr-title").textContent = "✈ airport";
   $("hdr-icon").classList.remove("on");
-  const hh = hosts(), up = Object.keys(hh).filter(hostUp);
+  if (!tarRestored && doc[0]) { tarRestored = true; const f = place().tar; if (f && isTar(f)) { tarPath = tarChain(f); tarAt = tarPath.length - 1; } }   // a reload comes back to the same tarmac
+  tarSettle();
   for (const id of [...selected]) if (!sessions()[id]) selected.delete(id);  // deleted under us
-  $("hdr-sub").textContent = up.length ? "airfields up: " + up.join(", ") : "no ground crew online";
+  renderTarHead();
   $("selcount").textContent = selected.size + " selected";
-  $("selchip").classList.toggle("on", selected.size > 0);
+  $("selchip").classList.toggle("on", selected.size > 0 && !tarDrag);
   composer.classList.remove("on");
   feedEl.classList.remove("on");
   colsEl.classList.remove("on");
   $("laybtn").style.display = "none";
   $("filesbtn").style.display = "none";
   tarmacEl.classList.add("on");
-  const apron = $("apron");
-  // the apron is a SQUARE — biggest that fits, centered; positions AND sizes are
-  // fractions of the square, so the field looks the same on phone and desktop
-  const W = tarmacEl.clientWidth, H = tarmacEl.clientHeight;
-  const S = Math.max(200, Math.min(W, H) - 10);
-  APRON_S = S;
-  apron.style.width = apron.style.height = S + "px";
-  apron.style.left = ((W - S) / 2) + "px";
-  apron.style.top = ((H - S) / 2) + "px";
-  apron.style.setProperty("--S", S + "px");
-  const ss = sessions();
-  const ids = Object.keys(ss);
-  $("emptytarmac").style.display = ids.length ? "none" : "flex";
-  const seen = new Set();
-  for (const id of ids) {
-    const s = ss[id];
-    if (!s) continue;
-    seen.add(id);
-    let el = apron.querySelector(`.plane[data-id="${CSS.escape(id)}"]`);
+  // each tarmac is a SQUARE — biggest that fits, the same size for all of them; positions AND sizes are
+  // fractions of it, so the field looks the same on phone and desktop. With more than one in the row it
+  // shrinks a little if it must (a nearly square window), so the neighbours still show.
+  tarW = tarmacEl.clientWidth; tarH = tarmacEl.clientHeight; tarV = tarH >= tarW;
+  const gap = tarV ? 24 : 26, many = tarPath.length > 1;
+  let S = Math.min(tarW, tarH) - (many && !tarV ? 26 : 10);
+  if (many) S = Math.min(S, Math.max(tarW, tarH) - 2 * (gap + 62));
+  APRON_S = S = Math.max(200, S);
+  tarPitch = S + gap;
+  tarmacEl.style.setProperty("--S", S + "px");
+  $("ghosts").style.setProperty("--S", S + "px");
+  $("emptytarmac").style.display = Object.keys(sessions()).length ? "none" : "flex";
+  const rail = $("rail"), had = rail.children.length;
+  for (const el of [...rail.children]) if (!tarPath.includes(el.dataset.tar)) el.remove();
+  tarPath.forEach((f, i) => {
+    let el = tarSquare(f);
     if (!el) {
       el = document.createElement("div");
-      el.className = "plane";
-      el.dataset.id = id;
-      wirePlane(el);
-      apron.appendChild(el);
+      el.className = "apron"; el.dataset.tar = f;
+      el.innerHTML = `<div class="tiles"></div><div class="selbox"></div><div class="nobody"></div><button class="addplane" aria-label="new">＋</button><div class="legend"></div>`;
+      rail.appendChild(el);
+      if (had) { el.style.setProperty(tarV ? "--iy" : "--ix", "70px"); el.classList.add("in"); setTimeout(() => el.classList.remove("in"), 320); }
     }
-    const isNote = s.kind === "note", isEmber = s.kind === "ember", isTile = !!s.kind;
-    const em = isEmber ? (s.em || {}) : null, emSt = em ? emberStatus(em) : "";
-    el.classList.toggle("note", isNote);
-    el.classList.toggle("ember", isEmber);
-    el.classList.toggle("live", isEmber && ["running", "starting", "stopping"].includes(emSt));
-    el.classList.toggle("bad", isEmber && ["failed", "stalled", "unreachable"].includes(emSt));
-    el.classList.toggle("gone", isEmber && !!s.frame && (emSt === "unreachable" || emSt === "stalled"));
-    el.classList.toggle("done", isEmber && emSt === "done");
-    el.classList.toggle("running", !isTile && !!s.running);
-    el.classList.toggle("hot", !isTile && !s.running && isHot(s));
-    el.classList.toggle("offline", !isTile && (s.state === "offline" || !hostUp(s.host)));
-    el.classList.toggle("sel", selected.has(id));
-    // the ring: --f = flight time (one lap = 10 min), --h = what's left of the hot hour, --e = ember done/total
-    const now = Date.now();
-    el.style.setProperty("--f", s.running ? ((now - (s.startedAt || now)) % 600000) / 600000 : 0);
-    el.style.setProperty("--h", isHot(s) ? Math.max(0, Math.min(1, (s.hotUntil - now) / Math.max(1, s.hotUntil - s.lastRunEndedAt))) : 1);
-    el.style.setProperty("--e", isEmber ? (em.total ? Math.min(1, (em.done || 0) / em.total) : 1) : 0);
-    // ⏰ wake timer badge: --wt = what's left of the interval; data-wake = count | soon (≤2 min) | due | wait (blocked)
-    const wEvery = isTile ? 0 : Number(s.wakeEvery) || 0;
-    // a timer just set (the tower starts its clock within a minute) counts as a full interval, not "due"
-    const wFresh = !Number(s.lastWakeAt) || (s.wakeArmed != null && s.wakeArmed !== wEvery);
-    const wLeft = wEvery >= 5 ? (wFresh ? wEvery * 60000 : Number(s.lastWakeAt) + wEvery * 60000 - now) : 0;
-    const wake = wEvery < 5 ? "" : s.wakeWait ? "wait" : wLeft <= 0 ? "due" : wLeft <= 120000 ? "soon" : "count";
-    if (wake) el.dataset.wake = wake; else delete el.dataset.wake;
-    el.style.setProperty("--wt", wake ? Math.max(0, Math.min(1, wLeft / (wEvery * 60000))) : 0);
-    if (!(dragState && dragState.group.has(id))) {
-      const x = clampX(typeof s.x === "number" ? s.x : 0.5);
-      const y = clampY(typeof s.y === "number" ? s.y : 0.5);
-      el.style.left = (x * S) + "px";   // tile center (translate(-50%,-50%))
-      el.style.top = (y * S) + "px";
-      const off = !hostUp(s.host);
-      const meta = s.running ? "✈ " + fmtFly(Date.now() - (s.startedAt || Date.now()))
-        : s.lastRunEndedAt ? ago(s.lastRunEndedAt) : "new";
-      const qn = isNote ? 0 : Object.values(s.messages || {}).filter((b) => b && b.queued && !b.synced).length;
-      // the tile shows only the picture/emoji + name — the ring carries time/progress, and the
-      // details (host, token, tokens, age) live in the tooltip
-      const tk = isNote ? 0 : Number(s.lastToken) || Number(s.token) || 0, pin = Number(s.token) || 0;
-      const tokTxt = tk ? `t${tk}${pin ? (pin !== tk ? ` (pinned t${pin}, failed over)` : " (pinned)") : " (auto)"}` : "";
-      const name = isEmber ? tileTitle(id, s) : s.title || id;
-      el.title = name + " — " + (isEmber
-        ? ["ember", emSt, em.total ? (em.done || 0) + "/" + em.total : em.done || "", em.ended ? ago(em.ended) : "", em.msg || ""]
-        : isNote ? ["note", s.editedAt ? ago(s.editedAt) : "new"]
-        : [s.host || "?", off ? "host down" : s.state === "offline" ? "offline" : "", tokTxt, s.running ? "" : fmtTok(s.totalTokens), meta, !s.running && isHot(s) ? "hot" : "",
-           qn ? `⏭${qn} queued` : "", isUnread(s) ? "unread" : "",
-           wake === "wait" ? String(s.wakeWait) : wake === "due" ? `⏰ wake due (every ${wEvery}m)`
-           : wake ? `⏰ every ${wEvery}m · next in ${fmtWake(wLeft)}` : ""]).filter(Boolean).join(" · ");
-      const html = `
-        ${isEmber && s.frame && (emSt === "unreachable" || emSt === "stalled") ? `<div class="empip ${emSt}" title="${emSt === "unreachable" ? "can't reach this ember: its page may be frozen" : "this ember stopped sending heartbeats: its work may have died"}">${emSt === "unreachable" ? "⚠" : "zz"}</div>` : ""}${isUnread(s) ? '<div class="unread"></div>' : ""}${wake ? `<div class="wake">${s.pumpText && String(s.pumpText).trim() ? "⛽" : "⏰"}</div>` : ""}
+    el.classList.toggle("sub", !!f);
+    el.classList.toggle("off", i !== tarAt);
+    el.classList.toggle("target", !!(tarDrag && tarDrag.hit && !tarDrag.hit.into && tarDrag.hit.f === f && f !== tarDrag.from));
+    el.style.left = (tarV ? 0 : i * tarPitch) + "px"; el.style.top = (tarV ? i * tarPitch : 0) + "px";
+    const lg = el.querySelector(".legend"), lh = i !== tarAt || f ? `<span class="nm">${f ? "" : "✈ "}${esc(tarName(f))}</span>` + (i > tarAt ? `<span class="cnt">${tallyHTML(f)}</span><button data-put="${esc(f)}" aria-label="put away" title="put this one away">✕</button>` : "") : "";
+    if (lg._html !== lh) { lg._html = lh; lg.innerHTML = lh; }
+    lg.style.display = lh ? "" : "none";
+    lg.classList.toggle("bot", i < tarAt && tarV); lg.classList.toggle("rt", i < tarAt && !tarV); lg.classList.toggle("lf", i > tarAt && !tarV);
+    const ids = parkedOn(f), box = el.querySelector(".tiles"), seen = new Set(ids);
+    const nobody = !ids.length && f ? `Empty for now. Drag planes here from the tarmac ${tarV ? "above" : "on the left"}, or roll one out with ＋` : "";
+    if (el._nobody !== nobody) { el._nobody = nobody; el.querySelector(".nobody").textContent = nobody; }
+    for (const c of [...box.children]) if (!seen.has(c.dataset.id)) c.remove();
+    const had1 = new Map([...box.children].map((c) => [c.dataset.id, c]));
+    for (const id of ids) {
+      let p = had1.get(id);
+      if (!p) { p = document.createElement("div"); p.className = "plane"; p.dataset.id = id; box.appendChild(p); }
+      const [x, y] = spot(id);
+      p.style.left = (clampX(x) * S) + "px";   // tile center (translate(-50%,-50%))
+      p.style.top = (clampY(y) * S) + "px";
+      dressTile(p, id, sess(id));
+    }
+  });
+  if (!tarPan) railTo();
+}
+// the header on the tarmac: ✈ airport › Lay of the land › Reviews, each one tappable
+function renderTarHead(){
+  const f = here(), hh = hosts(), up = Object.keys(hh).filter(hostUp), t = $("hdr-title");
+  $("back").style.display = tarAt ? "block" : "none";
+  const h = tarAt ? tarPath.slice(0, tarAt + 1).map((k, i) => `${i ? "<i>›</i>" : ""}<button class="crumb${i === tarAt ? " cur" : ""}" data-go="${esc(k)}">${i ? esc(tarName(k)) : tarAt > 1 && innerWidth <= 600 ? "✈" : "✈ airport"}</button>`).join("") : "✈ airport";
+  if (t._html !== h) { t._html = h; t.innerHTML = h; if (tarAt) t.scrollLeft = 1e5; }
+  t.classList.toggle("crumbs", tarAt > 0);
+  $("hdr-sub").textContent = f ? tallyWords(f) : up.length ? "airfields up: " + up.join(", ") : "no ground crew online";
+  $("tarmore").style.display = f ? "block" : "none";
+  $("tarask").style.display = f && tarLead(f) ? "block" : "none";
+}
+const tarLead = (f) => { const l = sess(f).lead; return l && sessions()[l] && !sess(l).kind ? l : null; };   // the plane that made these
+
+function dressTile(el, id, s){
+  const S = APRON_S;
+  const isNote = s.kind === "note", isEmber = s.kind === "ember", isT = s.kind === "tarmac", isTile = !!s.kind;
+  const em = isEmber ? (s.em || {}) : null, emSt = em ? emberStatus(em) : "";
+  el.classList.toggle("note", isNote);
+  el.classList.toggle("ember", isEmber);
+  el.classList.toggle("tar", isT);
+  el.classList.toggle("opent", isT && tarPath.includes(id));
+  el.classList.toggle("live", isEmber && ["running", "starting", "stopping"].includes(emSt));
+  el.classList.toggle("bad", isEmber && ["failed", "stalled", "unreachable"].includes(emSt));
+  el.classList.toggle("gone", isEmber && !!s.frame && (emSt === "unreachable" || emSt === "stalled"));
+  el.classList.toggle("done", isEmber && emSt === "done");
+  el.classList.toggle("running", !isTile && !!s.running);
+  el.classList.toggle("hot", !isTile && !s.running && isHot(s));
+  el.classList.toggle("offline", !isTile && (s.state === "offline" || !hostUp(s.host)));
+  el.classList.toggle("sel", selected.has(id));
+  el.classList.toggle("lifted", !!(tarDrag && tarDrag.ids.includes(id)));
+  el.classList.toggle("drop", !!(tarDrag && tarDrag.hit && tarDrag.hit.into === id));
+  // the ring: --f = flight time (one lap = 10 min), --h = what's left of the hot hour, --e = ember done/total
+  const now = Date.now();
+  el.style.setProperty("--f", s.running ? ((now - (s.startedAt || now)) % 600000) / 600000 : 0);
+  el.style.setProperty("--h", isHot(s) ? Math.max(0, Math.min(1, (s.hotUntil - now) / Math.max(1, s.hotUntil - s.lastRunEndedAt))) : 1);
+  el.style.setProperty("--e", isEmber ? (em.total ? Math.min(1, (em.done || 0) / em.total) : 1) : 0);
+  // ⏰ wake timer badge: --wt = what's left of the interval; data-wake = count | soon (≤2 min) | due | wait (blocked)
+  const wEvery = isTile ? 0 : Number(s.wakeEvery) || 0;
+  // a timer just set (the tower starts its clock within a minute) counts as a full interval, not "due"
+  const wFresh = !Number(s.lastWakeAt) || (s.wakeArmed != null && s.wakeArmed !== wEvery);
+  const wLeft = wEvery >= 5 ? (wFresh ? wEvery * 60000 : Number(s.lastWakeAt) + wEvery * 60000 - now) : 0;
+  const wake = wEvery < 5 ? "" : s.wakeWait ? "wait" : wLeft <= 0 ? "due" : wLeft <= 120000 ? "soon" : "count";
+  if (wake) el.dataset.wake = wake; else delete el.dataset.wake;
+  el.style.setProperty("--wt", wake ? Math.max(0, Math.min(1, wLeft / (wEvery * 60000))) : 0);
+  const name = nameOf(id);
+  let html;
+  if (isT) {   // its face is a tiny picture of the real thing: everything where it's parked, ringed by its state
+    const ks = parkedOn(id), c = tally(id);
+    el.title = name + " — " + tallyWords(id);
+    html = ks.map((k) => { const [x, y] = spot(k); return `<i class="m ${isTar(k) ? "sq" : "st-" + stateOf(k)}" style="left:${(8 + clampX(x) * 84).toFixed(1)}%;top:${(8 + clampY(y) * 84).toFixed(1)}%">${isTar(k) ? "" : tileIcon(k)}</i>`; }).join("")
+      + (c.unread ? `<div class="pip n">${c.unread}</div>` : "") + (c.err ? `<div class="pip e">!</div>` : "") + (c.q ? `<div class="pip q">⏭${c.q}</div>` : "")
+      + `<div class="cap"><div class="name">${esc(name)}</div></div>`;
+    if (el._in != null && ks.length > el._in) tarPop(el);   // something just landed in it
+    el._in = ks.length;
+  } else {
+    const off = !hostUp(s.host);
+    const meta = s.running ? "✈ " + fmtFly(Date.now() - (s.startedAt || Date.now()))
+      : s.lastRunEndedAt ? ago(s.lastRunEndedAt) : "new";
+    const qn = queuedIn(s), bad = failedNew(s);
+    // the tile shows only the picture/emoji + name — the ring carries time/progress, and the
+    // details (host, token, tokens, age) live in the tooltip
+    const tk = isNote ? 0 : Number(s.lastToken) || Number(s.token) || 0, pin = Number(s.token) || 0;
+    const tokTxt = tk ? `t${tk}${pin ? (pin !== tk ? ` (pinned t${pin}, failed over)` : " (pinned)") : " (auto)"}` : "";
+    el.title = name + " — " + (isEmber
+      ? ["ember", emSt, em.total ? (em.done || 0) + "/" + em.total : em.done || "", em.ended ? ago(em.ended) : "", em.msg || ""]
+      : isNote ? ["note", s.editedAt ? ago(s.editedAt) : "new"]
+      : [s.host || "?", off ? "host down" : s.state === "offline" ? "offline" : "", tokTxt, s.running ? "" : fmtTok(s.totalTokens), meta, !s.running && isHot(s) ? "hot" : "",
+         qn ? `⏭${qn} queued` : "", bad ? "failed: " + String(s.lastError).slice(0, 120) : isUnread(s) ? "unread" : "",
+         wake === "wait" ? String(s.wakeWait) : wake === "due" ? `⏰ wake due (every ${wEvery}m)`
+         : wake ? `⏰ every ${wEvery}m · next in ${fmtWake(wLeft)}` : ""]).filter(Boolean).join(" · ");
+    html = `
+        ${isEmber && s.frame && (emSt === "unreachable" || emSt === "stalled") ? `<div class="empip ${emSt}" title="${emSt === "unreachable" ? "can't reach this ember: its page may be frozen" : "this ember stopped sending heartbeats: its work may have died"}">${emSt === "unreachable" ? "⚠" : "zz"}</div>` : ""}${bad ? '<div class="pip e r">!</div>' : isUnread(s) ? '<div class="unread"></div>' : ""}${wake ? `<div class="wake">${s.pumpText && String(s.pumpText).trim() ? "⛽" : "⏰"}</div>` : ""}
         ${isEmber && s.frame && s.url ? `<div class="eframe"><iframe src="${esc(s.url)}" tabindex="-1" scrolling="no" referrerpolicy="no-referrer" title="${esc(name)}"></iframe></div>`
         : isNote ? `<div class="paper"><div class="ntext">${noteHTML(s.text)}</div></div>`
         : `<div class="emoji">${isNote ? "" : iconImg(id, s, "picon")}<span class="eglyph">${esc(isEmber ? s.emoji || em.emoji || "🔥" : emojiFor(id, s))}</span></div>`}
         <div class="cap"><div class="name">${esc(name)}</div></div>${qn ? `<div class="qn" title="${esc(s.queueWait || "queued — flies as the next turn")}">⏭${qn}</div>` : ""}`;
-      if (el._html !== html) { el._html = html; el.innerHTML = html; }  // untouched tiles keep their <img> (no flicker)
-      if (isEmber && s.frame) el.style.setProperty("--fk", (el.clientWidth || 260) / 260);   // live ember tile: scale its 260px iframe to the tile
-    }
   }
-  for (const el of [...apron.querySelectorAll(".plane")]) if (!seen.has(el.dataset.id)) el.remove();
+  if (el._html !== html) { el._html = html; el.innerHTML = html; }  // untouched tiles keep their <img> (no flicker)
+  if (isEmber && s.frame) el.style.setProperty("--fk", (el.clientWidth || 260) / 260);   // live ember tile: scale its 260px iframe to the tile
 }
+function tarPop(el){ if (!el) return; el.classList.add("pop"); setTimeout(() => el.classList.remove("pop"), 320); }
 // 📝 the text a note card shows: a short first line with more below becomes its heading (a leading # is dropped)
 function noteHTML(text){
   const t = String(text || "").replace(/^\s*\n/, "").replace(/\s+$/, "").slice(0, 600);
@@ -1716,112 +1903,311 @@ function noteHTML(text){
 function fmtWake(ms){ const m = Math.max(1, Math.ceil(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + "h" + (m % 60 ? m % 60 + "m" : "") : m + "m"; }
 function clampX(x){ return Math.max(DISC/2 + 0.015, Math.min(1 - DISC/2 - 0.015, x)); }
 function clampY(y){ return Math.max(DISC/2 + 0.015, Math.min(1 - DISC/2 - 0.015 - NAME_H(), y)); }
-// the name line under each tile, as a fraction of the apron (≥10px text on small aprons)
+// the name line under each tile, as a fraction of the square (≥10px text on small ones)
 function NAME_H(){ return APRON_S ? Math.max(0.03, 17 / APRON_S) : 0.03; }
-function planeEl(id){ return $("apron").querySelector(`.plane[data-id="${CSS.escape(id)}"]`); }
-function flipUnread(id){ const s = sess(id); if (s && Object.keys(s).length) markUnread(id, !isUnread(s)); }
-function wirePlane(el){
-  el.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    e.stopPropagation();   // not a rubber band
-    if (e.button > 0) return;   // right-click: the contextmenu below
-    el.setPointerCapture(e.pointerId);
-    const id = el.dataset.id;
-    // grabbing a selected plane carries the whole selection; any other plane flies solo
-    const ids = selected.has(id) ? [...selected] : [id];
-    const group = new Map();
-    for (const gid of ids) { const g = planeEl(gid); if (g) group.set(gid, { el: g, ox: parseFloat(g.style.left), oy: parseFloat(g.style.top) }); }
-    dragState = { el, id, sx: e.clientX, sy: e.clientY, group, moved: false,
-                  toggle: e.metaKey || e.ctrlKey || e.shiftKey };
-    // ✉ long-press a tile (held still ~½ s) flips its purple dot: mark unread / mark read
-    if (e.pointerType !== "mouse") dragState.lp = setTimeout(() => {
-      if (!dragState || dragState.el !== el || dragState.moved) return;
-      dragState.held = true;
-      if (navigator.vibrate) try { navigator.vibrate(15); } catch (_) {}
-      flipUnread(id);
-    }, 500);
-  });
-  el.addEventListener("contextmenu", (e) => {   // right-click = the same flip (and no browser menu on a long-press)
-    e.preventDefault();
-    if (!dragState) flipUnread(el.dataset.id);   // a press in progress (touch long-press, mac ctrl-click) has its own path
-  });
-  el.addEventListener("pointermove", (e) => {
-    if (!dragState || dragState.el !== el) return;
-    let dx = e.clientX - dragState.sx, dy = e.clientY - dragState.sy;
-    if (!dragState.moved && Math.hypot(dx, dy) < 8) return;
-    if (dragState.held) return;   // a long-press already flipped the dot: lifting off shouldn't drag
-    dragState.moved = true; clearTimeout(dragState.lp);
-    // clamp the group as a block: the move stops when ANY member hits an edge
-    const S = APRON_S, lo = (DISC/2 + 0.015) * S, hi = (1 - DISC/2 - 0.015) * S, hiY = hi - NAME_H() * S;
-    for (const g of dragState.group.values()) {
-      dx = Math.max(lo - g.ox, Math.min(hi - g.ox, dx));
-      dy = Math.max(lo - g.oy, Math.min(hiY - g.oy, dy));
-    }
-    for (const g of dragState.group.values()) {
-      g.el.classList.add("dragging");
-      g.el.style.left = (g.ox + dx) + "px";
-      g.el.style.top = (g.oy + dy) + "px";
-    }
-  });
-  el.addEventListener("pointerup", () => {
-    if (!dragState || dragState.el !== el) return;
-    const d = dragState; dragState = null; clearTimeout(d.lp);
-    for (const g of d.group.values()) g.el.classList.remove("dragging");
-    if (d.held) return renderTarmac();   // ✉ long-press: the dot flipped (the held tile skipped that render), don't open
-    if (d.moved) {
-      const S = APRON_S, mp = {};
-      for (const [gid, g] of d.group) mp[gid] = { x: clampX(parseFloat(g.el.style.left) / S), y: clampY(parseFloat(g.el.style.top) / S) };
-      patch({ sessions: mp });   // one patch: the group lands together
-    } else if (d.toggle) {       // ⌘/ctrl/shift-click: add/remove from the selection
-      selected.has(d.id) ? selected.delete(d.id) : selected.add(d.id);
-      renderTarmac();
-    } else { selected.clear(); openSession(d.id); }
-  });
-  el.addEventListener("pointercancel", () => {
-    if (dragState?.el !== el) return;
-    clearTimeout(dragState.lp);
-    for (const g of dragState.group.values()) g.el.classList.remove("dragging");
-    dragState = null; renderTarmac();
+
+// ---- parking: which spots are free, and moving tiles between tarmacs (every move can be undone) ----
+const spotsOn = (f, not = []) => parkedOn(f).filter((id) => !not.includes(id)).map(spot);
+const gapAt = (pts, x, y) => pts.reduce((d, [a, b]) => Math.min(d, Math.max(Math.abs(a - x), Math.abs(b - y) * .88)), 9);
+function nearSpot(pts, x, y){   // this place if it's free, else the closest one that is
+  if (gapAt(pts, x, y) > .125) return [x, y];
+  let best = [x, y], bs = -1e9;
+  for (let i = 0; i <= 30; i++) for (let j = 0; j <= 30; j++) {
+    const a = clampX(i / 30), b = clampY(j / 30), s = Math.min(gapAt(pts, a, b), .13) * 12 - Math.hypot(a - x, b - y);
+    if (s > bs) { bs = s; best = [a, b]; }
+  }
+  return best;
+}
+function nextSpot(pts){   // the next free place, reading order (the last one is the ＋ button's)
+  for (let i = 0; i < 15; i++) { const x = .13 + (i % 4) * .24, y = .13 + Math.floor(i / 4) * .235; if (gapAt(pts, x, y) > .125) return [x, y]; }
+  return nearSpot(pts, .5, .5);
+}
+// where a new tile goes, spread into its patch: the tarmac you're looking at (anywhere free on the airport, next in line on a smaller one)
+function newPlace(f = here()){
+  const pts = spotsOn(f), [x, y] = f ? nextSpot(pts) : nearSpot(pts, Math.random()*0.7 + 0.15, Math.random()*0.6 + 0.15);
+  return f ? { folder: f, x, y } : { x, y };
+}
+const parkedNow = (ids) => Object.fromEntries(ids.map((id) => { const s = sess(id); return [id, { folder: s.folder || null, x: s.x == null ? null : s.x, y: s.y == null ? null : s.y }]; }));
+const stillHere = (mp) => Object.fromEntries(Object.entries(mp).filter(([id]) => sessions()[id]));   // an undo must not bring back a tile deleted meanwhile
+const namesOf = (ids) => ids.length === 1 ? nameOf(ids[0]) : ids.length + " tiles";
+function moveTiles(ids, f, at){   // at: {id: [x, y]} when dropped at a place; otherwise the next free one
+  const up = tarChain(f), ok = ids.filter((id) => sessions()[id] && !up.includes(id)), came = ok.filter((id) => folderOf(id) !== f);
+  const was = parkedNow(ok), pts = spotsOn(f, ok), mp = {};
+  for (const id of ok) {
+    const [x, y] = at ? at[id] : nextSpot(pts);
+    pts.push([x, y]);
+    mp[id] = { x, y };
+    if ((sess(id).folder || "") !== f) mp[id].folder = f || null;
+  }
+  if (ok.length) { selected.clear(); patch({ sessions: mp }); }   // one patch: the group lands together
+  if (ok.length < ids.length) say("A tarmac can't go inside itself");
+  else if (came.length) say(`${namesOf(came)} → ${tarName(f)}`, () => patch({ sessions: stillHere(was) }));
+  return ok.length;
+}
+const newTarId = () => { let id; do id = "tarmac-" + Math.random().toString(36).slice(2, 7); while (sessions()[id]); return id; };
+function newTarmac(parent, ids, title){
+  const n = ids.length, id = newTarId(), was = parkedNow(ids), pts = spotsOn(parent, ids);
+  const mid = (i) => ids.reduce((a, k) => a + spot(k)[i], 0) / n, [x, y] = n ? nearSpot(pts, mid(0), mid(1)) : (({ x, y }) => [x, y])(newPlace(parent));
+  const t = { kind: "tarmac", title: title || "New tarmac", x, y, createdAt: Date.now() };
+  if (parent) t.folder = parent;
+  const by = new Set(ids.map((k) => sess(k).parent)), lead = by.size === 1 && [...by][0];   // all made by one plane: it can answer for them
+  if (lead) t.lead = lead;
+  const mp = { [id]: t };
+  for (const k of ids) mp[k] = { folder: id };   // same x,y: each keeps its place
+  selected.clear();
+  patch({ sessions: mp });
+  tarPop(!view && planeEl(id));
+  const done = () => { if (n && isTar(id)) say(`${n === 1 ? nameOf(ids[0]) + " is" : n + " are"} on “${tarName(id)}”, parked where ${n === 1 ? "it was" : "they were"}`, () => {
+    const back = stillHere(was);
+    for (const k of parkedOn(id)) if (!back[k]) back[k] = { folder: folderOf(id) || null };   // came in meanwhile
+    patch({ sessions: { ...back, [id]: null } }); }); };
+  if (title) done(); else renameTarmac(id, n ? (n === 1 ? "Name for its tarmac" : `Name for these ${n}`) : "Name for the new tarmac", done);
+  return id;
+}
+function dissolveTarmac(f){   // its tiles move up a level; no plane is ever deleted
+  const ids = parkedOn(f), was = parkedNow(ids), old = { ...sess(f) }, up = folderOf(f), pts = spotsOn(up, [f]), mp = { [f]: null };
+  for (const id of ids) { const [x, y] = nearSpot(pts, ...spot(id)); pts.push([x, y]); mp[id] = { folder: up || null, x, y }; }
+  const lead = tarLead(f), flag = (v) => { if (lead && sessions()[lead]) return { [lead]: { ...mp[lead], noTarmac: v } }; };   // so tarmac.js doesn't make it again
+  patch({ sessions: { ...mp, ...flag(true) } });
+  say(`“${old.title || f}” is gone${ids.length ? `; ${ids.length === 1 ? "its tile" : `its ${ids.length} tiles`} moved to ${tarName(up)}` : ""}`, () => { const back = { [f]: old, ...stillHere(was) }; if (lead && sessions()[lead]) back[lead] = { ...back[lead], noTarmac: null }; patch({ sessions: back }); });
+}
+function readTarmac(f){
+  const ids = allIn(f).filter((id) => isUnread(sess(id))), was = {}, mp = {};
+  if (!ids.length) return say("Nothing unread in there");
+  for (const id of ids) { const s = sess(id); was[id] = { markedUnread: s.markedUnread || null, seenAt: s.seenAt || null }; mp[id] = { markedUnread: null, seenAt: Date.now() }; }
+  patch({ sessions: mp });
+  say(`Marked ${ids.length} read`, () => patch({ sessions: stillHere(was) }));
+}
+let sayT = 0, sayUndo = null;
+function say(msg, undo){   // the small bar on top, with undo when there's something to undo
+  const el = $("say"); sayUndo = undo || null;
+  el.firstElementChild.textContent = msg; el.lastElementChild.style.display = undo ? "" : "none";
+  el.style.top = ($(view ? "strip" : "hdr").getBoundingClientRect().bottom || $("hdr").getBoundingClientRect().bottom) + 8 + "px";
+  el.classList.add("on"); clearTimeout(sayT); sayT = setTimeout(() => el.classList.remove("on"), undo ? 7000 : 3000);
+}
+$("say").lastElementChild.addEventListener("click", () => { const u = sayUndo; sayUndo = null; $("say").classList.remove("on"); if (u) { selected.clear(); u(); } });
+
+// ---- its sheets ----
+function pickSheet(html, pick){
+  return sheet(html, (ov) => ov.addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (b) { ov.remove(); pick(b.dataset.v); } }));
+}
+function renameTarmac(f, head, then){
+  sheet(`<h3>${esc(head)}</h3><input id="t-name" value="${esc(tarName(f))}" autocomplete="off"><div class="btns"><button class="go" id="t-ok">OK</button></div>`, (ov) => {
+    const i = ov.querySelector("#t-name"), end = (keep) => { const v = i.value.trim(); ov.remove(); if (keep && v && isTar(f) && v !== sess(f).title) patch({ sessions: { [f]: { title: v } } }); if (then) then(); };
+    ov.querySelector("#t-ok").addEventListener("click", () => end(true));
+    i.addEventListener("keydown", (e) => { if (e.key === "Enter") end(true); });
+    ov.addEventListener("click", (e) => { if (e.target === ov) end(true); });   // tapping away keeps what's typed
+    i.focus(); i.select();
   });
 }
-// ---- rubber band: drag on empty tarmac to select planes (centers inside the box) ----
-function apronXY(e){ const r = $("apron").getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+const tarTree = (not, f = "", d = 0) => [[f, d], ...parkedOn(f).filter((k) => isTar(k) && k !== not).flatMap((k) => tarTree(not, k, d + 1))];
+function moveSheet(id){
+  const cur = folderOf(id);
+  pickSheet(`<h3>${esc(nameOf(id))}</h3>` + tarTree(id).map(([f, d]) => `<button class="opt${f === cur ? " on" : ""}" style="margin-left:${Math.min(d, 4) * 18}px;width:calc(100% - ${Math.min(d, 4) * 18}px)" data-v="in:${esc(f)}">${f ? "▦" : "✈"} ${esc(tarName(f))}${f === cur ? "<small>it's here now</small>" : ""}</button>`).join("")
+    + `<button class="opt" data-v="new">＋ New tarmac, with this in it</button>`, (v) => {
+    if (!sessions()[id]) return;
+    if (v === "new") return newTarmac(cur, [id]);
+    if (v.slice(3) !== cur) moveTiles([id], v.slice(3));
+  });
+}
+function askTarmac(f){   // the plane that made them gets the question, with their ids; nothing is sent until you do
+  const lead = tarLead(f), ids = allIn(f).filter((id) => id !== lead);
+  if (!lead) return;
+  openSession(lead);
+  if (!box.value.trim()) { box.value = `How are these ${ids.length} doing? (tarmac “${tarName(f)}”: ${ids.join(", ")})`; autoGrow(); }
+}
+$("tarask").addEventListener("click", () => askTarmac(here()));
+$("tarmore").addEventListener("click", () => {
+  const f = here(), c = tally(f), n = c.unread + c.err, lead = tarLead(f);
+  if (!f) return;
+  pickSheet(`<h3>${esc(tarName(f))}</h3><button class="opt" data-v="ren">✎ Rename</button>`
+    + (lead ? `<button class="opt" data-v="ask">💬 Ask how they're doing<small>opens ${esc(nameOf(lead))}, the plane that made them</small></button>` : "")
+    + (n ? `<button class="opt" data-v="read">● Mark all ${n} read</button>` : "")
+    + `<button class="opt" data-v="mv">▦ Move this tarmac…</button><button class="opt" data-v="un">⤴ Empty it and remove it<small>everything moves up to ${esc(tarName(folderOf(f)))}; no plane is deleted</small></button>`, (v) => {
+    if (!isTar(f)) return;
+    if (v === "ren") renameTarmac(f, "Name"); if (v === "ask") askTarmac(f); if (v === "read") readTarmac(f); if (v === "mv") moveSheet(f); if (v === "un") dissolveTarmac(f);
+  });
+});
+$("hdr-title").addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b && !view) tarGo(b.dataset.go); });
+
+// ---- a plane on its own tarmac: which one, and its neighbours to hop to, in a strip on top of its page ----
+function renderStrip(){
+  const el = $("strip"), f = view ? folderOf(view) : "";
+  el.classList.toggle("on", !!f);
+  if (!f) return;
+  const h = `<button class="fbtn" data-move title="move it to another tarmac">▦ ${esc(tarName(f))} ▾</button>` + parkedOn(f).filter((k) => !isTar(k)).map((k) => { const st = stateOf(k);
+    return `<button class="sib st-${st}${k === view ? " cur" : ""}" data-sib="${esc(k)}" title="${esc(nameOf(k))}">${tileIcon(k)}${st === "err" || st === "unread" ? "<i></i>" : ""}</button>`; }).join("");
+  if (el._html === h) return;
+  el._html = h; el.innerHTML = h;
+  const c = el.querySelector(".cur");
+  if (c && el._for !== view) { el._for = view; if (c.offsetLeft + 60 > el.clientWidth) el.scrollLeft = c.offsetLeft - el.clientWidth / 2; }
+}
+$("strip").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-sib]");
+  if (b) { if (b.dataset.sib !== view && sessions()[b.dataset.sib]) closeSession(b.dataset.sib); }
+  else if (e.target.closest("[data-move]") && view) moveSheet(view);
+});
+
+// ---- fingers: tap opens · hold flips the purple dot · move drags · drag on empty tarmac selects · a neighbour slides in when tapped or pulled ----
+function flipUnread(id){
+  if (isTar(id)) return readTarmac(id);
+  const s = sess(id); if (s && Object.keys(s).length) markUnread(id, !isUnread(s));
+}
+const buzz = (n) => { if (navigator.vibrate) try { navigator.vibrate(n); } catch (_) {} };
+const tarKeys = (e) => e.metaKey || e.ctrlKey || e.shiftKey;
 tarmacEl.addEventListener("pointerdown", (e) => {
-  if (view || e.button > 0 || e.target.closest(".plane, #addplane")) return;
-  const [x, y] = apronXY(e);
+  if (view || e.button > 0 || tarPress || tarBand || tarPan || e.target.closest("button, #selchip")) return;   // right-click: the contextmenu below
+  const tile = e.target.closest(".plane"), sq = e.target.closest(".apron");
+  if (!sq && here() !== "") return;
   try { tarmacEl.setPointerCapture(e.pointerId); } catch (_) {}
-  const add = e.metaKey || e.ctrlKey || e.shiftKey;
-  bandState = { sx: x, sy: y, moved: false, add, base: new Set(add ? selected : []) };
+  if (tile) {
+    e.preventDefault();
+    tarPress = { pid: e.pointerId, id: tile.dataset.id, sx: e.clientX, sy: e.clientY, toggle: tarKeys(e) };
+    // ✉ long-press a tile (held still ~½ s) flips its purple dot: mark unread / mark read
+    if (e.pointerType !== "mouse") tarPress.lp = setTimeout(() => { if (tarPress && !tarDrag) { tarPress.held = true; buzz(15); flipUnread(tarPress.id); } }, 500);
+    return;
+  }
+  if (sq && sq.dataset.tar !== here()) { tarPan = { pid: e.pointerId, f: sq.dataset.tar, s: tarV ? e.clientY : e.clientX, d: 0 }; return; }
+  const el = tarSquare(here()), r = el.getBoundingClientRect(), add = tarKeys(e);   // a rubber band may start outside the square
+  tarBand = { pid: e.pointerId, el, r, sx: e.clientX - r.left - el.clientLeft, sy: e.clientY - r.top - el.clientTop, add, base: new Set(add ? selected : []) };
+});
+tarmacEl.addEventListener("contextmenu", (e) => {   // right-click = the same flip (and no browser menu on a long-press)
+  const el = e.target.closest(".plane");
+  if (el || tarPress) e.preventDefault();
+  if (el && !tarPress) flipUnread(el.dataset.id);   // a press in progress (touch long-press, mac ctrl-click) has its own path
 });
 tarmacEl.addEventListener("pointermove", (e) => {
-  if (!bandState) return;
-  const [x, y] = apronXY(e);
-  if (!bandState.moved && Math.hypot(x - bandState.sx, y - bandState.sy) < 6) return;
-  bandState.moved = true;
-  const x0 = Math.min(x, bandState.sx), y0 = Math.min(y, bandState.sy), x1 = Math.max(x, bandState.sx), y1 = Math.max(y, bandState.sy);
-  const box = $("selbox");
-  box.classList.add("on");
-  box.style.left = x0 + "px"; box.style.top = y0 + "px"; box.style.width = (x1 - x0) + "px"; box.style.height = (y1 - y0) + "px";
+  if (tarPress && e.pointerId === tarPress.pid) {
+    if (tarPress.held || (!tarDrag && Math.hypot(e.clientX - tarPress.sx, e.clientY - tarPress.sy) < 8)) return;   // a long-press already flipped the dot: lifting off shouldn't drag
+    if (!tarDrag && !startCarry()) return;
+    return carry(e.clientX, e.clientY);
+  }
+  if (tarPan && e.pointerId === tarPan.pid) {
+    tarPan.d = (tarV ? e.clientY : e.clientX) - tarPan.s;
+    if (tarPan.moved || Math.abs(tarPan.d) > 6) { tarPan.moved = true; $("rail").classList.add("held"); railTo(tarPan.d); }
+    return;
+  }
+  if (!tarBand || e.pointerId !== tarBand.pid) return;
+  const b = tarBand, x = e.clientX - b.r.left - b.el.clientLeft, y = e.clientY - b.r.top - b.el.clientTop;
+  if (!b.moved && Math.hypot(x - b.sx, y - b.sy) < 6) return;
+  b.moved = true;
+  const x0 = Math.min(x, b.sx), y0 = Math.min(y, b.sy), x1 = Math.max(x, b.sx), y1 = Math.max(y, b.sy);
+  b.el.querySelector(".selbox").style.cssText = `display:block;left:${x0}px;top:${y0}px;width:${x1 - x0}px;height:${y1 - y0}px`;
   selected.clear();
-  for (const id of bandState.base) selected.add(id);
-  for (const el of $("apron").querySelectorAll(".plane")) {
+  for (const id of b.base) selected.add(id);
+  for (const el of b.el.querySelectorAll(".plane")) {
     const cx = parseFloat(el.style.left), cy = parseFloat(el.style.top);
     if (cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) selected.add(el.dataset.id);
+    el.classList.toggle("sel", selected.has(el.dataset.id));
   }
-  for (const el of $("apron").querySelectorAll(".plane")) el.classList.toggle("sel", selected.has(el.dataset.id));
 });
-function endBand(){
-  if (!bandState) return;
-  const b = bandState; bandState = null;
-  $("selbox").classList.remove("on");
-  if (!b.moved && !b.add) selected.clear();   // a plain tap on empty tarmac clears
-  if (!view) renderTarmac();
+function startCarry(){
+  clearTimeout(tarPress.lp);
+  if (!sessions()[tarPress.id]) { tarPress.held = true; return false; }
+  $("say").classList.remove("on"); tarmacEl.classList.add("carrying");
+  // grabbing a selected plane carries the whole selection; any other plane flies solo
+  const ids = selected.has(tarPress.id) ? [...selected] : [tarPress.id];
+  tarDrag = { gs: [], hit: null, from: folderOf(tarPress.id) };
+  for (const id of ids) {
+    const src = planeEl(id); if (!src) continue;
+    const r = src.getBoundingClientRect(), g = src.cloneNode(true);   // what flies under the finger; the tile itself stays put, faint, until you let go
+    g.classList.remove("sel", "pop", "opent");
+    const fr = g.querySelector(".eframe"); if (fr) fr.outerHTML = `<div class="emoji">${tileIcon(id)}</div>`;   // not a second live page
+    $("ghosts").appendChild(g);
+    tarDrag.gs.push({ id, g, ox: r.left + r.width / 2 - tarPress.sx, oy: r.top + r.height / 2 - tarPress.sy });
+  }
+  tarDrag.ids = tarDrag.gs.map((g) => g.id);
+  renderTarmac();
+  return true;
 }
-tarmacEl.addEventListener("pointerup", endBand);
-tarmacEl.addEventListener("pointercancel", endBand);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !view && selected.size) { selected.clear(); renderTarmac(); } });
-$("selchip").addEventListener("pointerdown", (e) => e.stopPropagation());   // not a rubber band
-$("selclear").addEventListener("click", (e) => { e.stopPropagation(); selected.clear(); renderTarmac(); });
+function carryHit(px, py, cx, cy){   // the square under the finger, and the little tarmac under the tile
+  const d = (r) => Math.max(r.left - px, px - r.right, r.top - py, py - r.bottom, 0);
+  const [el, r] = [...$("rail").children].map((e) => [e, e.getBoundingClientRect()]).sort((a, b) => d(a[1]) - d(b[1]))[0], f = el.dataset.tar, m = APRON_S * DISC * .5;
+  for (const id of parkedOn(f)) {
+    if (!isTar(id) || tarDrag.ids.includes(id)) continue;
+    const [x, y] = spot(id);
+    if (Math.abs(cx - r.left - el.clientLeft - clampX(x) * APRON_S) < m && Math.abs(cy - r.top - el.clientTop - clampY(y) * APRON_S) < m) return { f, into: id };
+  }
+  return { f };
+}
+function carryHold(key, ms, fn){   // something happens after staying on one thing for a while
+  if (tarDrag.key === key) return;
+  clearTimeout(tarDrag.t); tarDrag.key = key;
+  if (key) tarDrag.t = setTimeout(() => { if (!tarDrag) return; tarDrag.key = null; buzz(10); fn(); renderTarmac(); setTimeout(() => { if (tarDrag) carry(...tarDrag.p); }, 400); }, ms);
+}
+function carry(px, py){
+  const D = tarDrag, me = D.gs.find((g) => g.id === tarPress.id) || D.gs[0], old = D.hit, h = D.hit = carryHit(px, py, px + me.ox, py + me.oy);
+  D.p = [px, py];
+  if (!old || old.f !== h.f || old.into !== h.into) renderTarmac();
+  const k = h.into && D.gs.length > 1 ? .15 : 1;
+  for (const g of D.gs) { g.x = px + g.ox * k; g.y = py + g.oy * k; g.g.style.left = g.x + "px"; g.g.style.top = g.y + "px"; g.g.style.scale = h.into ? .5 : 1.06; }
+  // held over a little tarmac: slide into it · held at the screen's edge: slide to the neighbour there
+  const r = tarmacEl.getBoundingClientRect(), p = tarV ? py - r.top : px - r.left, L = tarV ? tarH : tarW;
+  const z = Math.min(tarV ? 38 : 70, (L - APRON_S) / 2 * .32), side = p < z && tarAt > 0 ? -1 : p > L - z && tarAt < tarPath.length - 1 ? 1 : 0, E = $("taredge");
+  E.className = side && !h.into ? "on " + (tarV ? (side < 0 ? "t" : "b") : side < 0 ? "l" : "r") : "";
+  E.style.setProperty("--z", z + "px");
+  if (h.into && !D.ids.some((id) => tarChain(h.into).includes(id))) carryHold("in:" + h.into, 650, () => { const at = tarPath.indexOf(h.into); if (at >= 0) tarAt = at; else { tarPath = tarChain(h.into); tarAt = tarPath.length - 1; } });
+  else if (side) carryHold("edge" + side + tarAt, 500, () => { tarAt = Math.max(0, Math.min(tarPath.length - 1, tarAt + side)); });
+  else carryHold(null);
+}
+function endCarry(ok){
+  const D = tarDrag, h = D.hit;
+  clearTimeout(D.t); tarDrag = null;
+  $("ghosts").textContent = ""; $("taredge").className = ""; tarmacEl.classList.remove("carrying");
+  placePut((p) => { p.tar = here(); });
+  if (ok && h && h.into && isTar(h.into)) { if (moveTiles(D.ids, h.into)) tarPop(planeEl(h.into)); }
+  else if (ok && h && tarSquare(h.f)) {
+    const el = tarSquare(h.f), r = el.getBoundingClientRect(), S = APRON_S;
+    let pts = D.gs.map((g) => [(g.x - r.left - el.clientLeft) / S, (g.y - r.top - el.clientTop) / S]);
+    // a group keeps its shape: it's pushed back in as a block, not squashed against the edge
+    for (const [i, clamp] of [[0, clampX], [1, clampY]]) {
+      const v = pts.map((p) => p[i]), lo = Math.min(...v), hi = Math.max(...v), by = clamp(lo) > lo ? clamp(lo) - lo : clamp(hi) - hi;
+      pts = pts.map((p) => { const q = [...p]; q[i] = clamp(p[i] + by); return q; });
+    }
+    moveTiles(D.ids, h.f, Object.fromEntries(D.gs.map((g, i) => [g.id, pts[i]])));
+  }
+  renderTarmac();
+}
+function tarUp(e, ok){
+  if (tarPress && e.pointerId === tarPress.pid) {
+    const p = tarPress; clearTimeout(p.lp);
+    if (tarDrag) { endCarry(ok); tarPress = null; return; }
+    tarPress = null;
+    if (p.held || !ok || !sessions()[p.id]) return;   // ✉ long-press: the dot flipped, don't open
+    if (p.toggle && folderOf(p.id) === here()) {   // ⌘/ctrl/shift-click: add/remove from the selection
+      selected.has(p.id) ? selected.delete(p.id) : selected.add(p.id);
+      return renderTarmac();
+    }
+    selected.clear();
+    if (isTar(p.id)) return tarGo(here() === p.id ? folderOf(p.id) : p.id);
+    return openSession(p.id);
+  }
+  if (tarPan && e.pointerId === tarPan.pid) {
+    const p = tarPan, at = tarPath.indexOf(p.f); tarPan = null;
+    $("rail").classList.remove("held"); void $("rail").offsetWidth;
+    if (ok && at >= 0 && (!p.moved || p.d * (at < tarAt ? 1 : -1) > 40)) return tarGo(p.f);
+    return renderTarmac();
+  }
+  if (tarBand && e.pointerId === tarBand.pid) {
+    const b = tarBand; tarBand = null;
+    b.el.querySelector(".selbox").style.display = "none";
+    if (!b.moved && !b.add) selected.clear();   // a plain tap on empty tarmac clears
+    if (!view) renderTarmac();
+  }
+}
+tarmacEl.addEventListener("pointerup", (e) => tarUp(e, true));
+tarmacEl.addEventListener("pointercancel", (e) => tarUp(e, false));
+tarmacEl.addEventListener("click", (e) => {
+  const put = e.target.closest("[data-put]");
+  if (put) { tarPath = tarPath.slice(0, Math.max(1, tarPath.indexOf(put.dataset.put))); tarAt = Math.min(tarAt, tarPath.length - 1); return renderTarmac(); }
+  if (e.target.closest(".addplane")) newSheet();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || view || document.querySelector(".overlay")) return;
+  if (selected.size) { selected.clear(); renderTarmac(); } else if (tarAt) tarGo(tarPath[tarAt - 1]);
+});
+$("selclear").addEventListener("click", () => { selected.clear(); renderTarmac(); });
+$("selgroup").addEventListener("click", () => { if (selected.size) newTarmac(here(), [...selected]); });
 
 // ---------- create session (pure data — a session is born as a patch) ----------
 function hostOptions(sel){
@@ -1830,20 +2216,20 @@ function hostOptions(sel){
   if (!names.length) return `<option value="">no airfields yet — start a daemon</option>`;
   return names.map(n => `<option value="${esc(n)}"${n === sel ? " selected" : ""}>${esc(n)} — ${hostUp(n) ? "online" : "offline"}</option>`).join("");
 }
-$("addplane").addEventListener("click", (e) => {
-  e.stopPropagation();
+function newSheet(){
   const hh = hosts();
   const q = quickSpec();
   const qline = q ? [modelLabel(q.head.model || MODELS[0]), q.host || "no airfield online", q.head.cwd || "its own folder"].join(" · ") : "";
   sheet(`
-    <h3>new session</h3>
+    <h3>new session${here() ? ` on ▦ ${esc(tarName(here()))}` : ""}</h3>
     ${q ? `<button class="quick" id="f-quick" title="rolls out a plane with the settings and system prompt from the tower's quick-plane file">${esc(q.head.button || "⚡ quick plane")}<small>${esc(qline)} · name optional</small></button>` : ""}
     <label>name</label><input id="f-name" placeholder="e.g. lead-audit" autocomplete="off">
     <label>airfield (machine)</label><select id="f-host">${hostOptions(Object.keys(hh).find(hostUp) || "")}</select>
     <label>cwd (working directory)</label><input id="f-cwd" placeholder="" autocomplete="off">
     <label>model</label>
     <select id="f-model">${modelOpts("claude-fable-5-1")}</select>
-    <div class="btns"><button data-x>cancel</button><button id="f-note" title="a text file on the tarmac — lives in the shelf, no machine, no model">📝 note</button><button id="f-ember" title="a tile for an ember: long-running work with a URL (github.com/dglittle/ember)">🔥 ember</button><button class="go" id="f-go">roll out 🛩</button></div>
+    <div class="btns"><button id="f-note" title="a text file on the tarmac — lives in the shelf, no machine, no model">📝 note</button><button id="f-ember" title="a tile for an ember: long-running work with a URL (github.com/dglittle/ember)">🔥 ember</button><button id="f-tar" title="a tarmac of its own, to park planes on: drag them in, or roll them out there">▦ tarmac</button></div>
+    <div class="btns"><button data-x>cancel</button><button class="go" id="f-go">roll out 🛩</button></div>
     <div class="hint" id="f-err"></div>`,
   (ov) => {
     const cwdHint = () => {
@@ -1871,10 +2257,11 @@ $("addplane").addEventListener("click", (e) => {
       if (!url) return;
       if (!/^https:\/\/\S+$/.test(url)) return err("an ember URL starts with https://");
       patch({ sessions: { [id]: { kind: "ember", url, emTold: Date.now(),
-        x: Math.random()*0.7 + 0.15, y: Math.random()*0.6 + 0.15, createdAt: Date.now() } } });
+        ...newPlace(), createdAt: Date.now() } } });
       ov.remove();
       openSession(id);
     });
+    ov.querySelector("#f-tar").addEventListener("click", () => { const name = ov.querySelector("#f-name").value.trim(); ov.remove(); newTarmac(here(), [], name); });
     ov.querySelector("#f-note").addEventListener("click", () => {
       const name = ov.querySelector("#f-name").value.trim();
       const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
@@ -1882,7 +2269,7 @@ $("addplane").addEventListener("click", (e) => {
       if (sessions()[id]) { ov.querySelector("#f-err").textContent = "taken"; return; }
       patch({ sessions: { [id]: {
         kind: "note", title: name, emoji: "📝", text: "",
-        x: Math.random()*0.7 + 0.15, y: Math.random()*0.6 + 0.15,
+        ...newPlace(),
         createdAt: Date.now(), editedAt: Date.now(),
       } } });
       ov.remove();
@@ -1900,14 +2287,14 @@ $("addplane").addEventListener("click", (e) => {
       patch({ sessions: { [id]: {
         title: name, emoji: PLANES[Math.floor(Math.random() * PLANES.length)],
         host, cwd, model: ov.querySelector("#f-model").value,
-        x: Math.random()*0.7 + 0.15, y: Math.random()*0.6 + 0.15,
+        ...newPlace(),
         createdAt: Date.now(), state: "ready", messages: {},
       } } });
       ov.remove();
       openSession(id);
     });
   });
-});
+}
 
 // ---------- sheets ----------
 function sheet(html, wire){
@@ -2082,7 +2469,7 @@ function buildCfg(cfg){
       <option value="append" ${(s.systemMode || "append") === "append" ? "selected" : ""}>append to claude code's prompt (safer)</option>
       <option value="replace" ${s.systemMode === "replace" ? "selected" : ""}>replace it entirely (bare)</option>
     </select>
-    <div class="btns"><button id="c-fork">⑂ fork</button><button class="danger" id="c-del">✕ delete</button></div>
+    <div class="btns"><button id="c-fork">⑂ fork</button><button id="c-park" title="the tarmac it's parked on: move it to another">▦ ${esc(tarName(folderOf(id)))} ▾</button><button class="danger" id="c-del">✕ delete</button></div>
     <div class="hint" id="c-hint">edits apply on blur · nothing here reruns anything — ⚡ does</div>`;
   const chint = (t) => { const h = cfg.querySelector("#c-hint"); if (h) h.textContent = t; };
   const on = (fid, fn) => { const el = cfg.querySelector("#" + fid); if (el) el.addEventListener("change", () => fn(el)); };
@@ -2123,6 +2510,7 @@ function buildCfg(cfg){
     patch({ sessions: { [id]: { wakeEvery: v, wakeWait: null } } }); chint(v ? `⏰ wakes every ${v} min` : "⏰ timer off"); });
   on("c-waketext", (el) => patch({ sessions: { [id]: { wakeText: el.value.trim() ? el.value : null } } }));
   on("c-sysmode", (el) => patch({ sessions: { [id]: { systemMode: el.value } } }));
+  cfg.querySelector("#c-park").addEventListener("click", () => moveSheet(id));
   cfg.querySelector("#c-fork").addEventListener("click", () => {
     const s2 = sess(id);
     if (!planeLoaded(id)) { chint("its boxes are still loading — fork in a moment"); return; }
@@ -2140,7 +2528,7 @@ function buildCfg(cfg){
       title: (s2.title || id) + " ⑂", emoji: s2.emoji || "🛩", host: s2.host, cwd: s2.cwd, model: s2.model, token: s2.token || null, tools: s2.tools,
       systemPrompt: s2.systemPrompt, systemMode: s2.systemMode,
       useClaudeMd: s2.useClaudeMd || null, useMemory: s2.useMemory === false ? false : null, useSkills: s2.useSkills === false ? false : null,
-      x: Math.min(0.9, (s2.x || 0.5) + 0.1), y: Math.min(0.85, (s2.y || 0.5) + 0.07),
+      folder: folderOf(id) || null, x: Math.min(0.9, (s2.x || 0.5) + 0.1), y: Math.min(0.85, (s2.y || 0.5) + 0.07),
       createdAt: Date.now(), state: "ready", messages: copy,
     }, real
       ? { claudeSessionId: s2.claudeSessionId, sidHost: s2.sidHost, dirty: false, forkNext: true }
@@ -2171,6 +2559,8 @@ function syncCfg(){
     const el = document.getElementById(fid);
     if (el && el.checked !== get(s)) el.checked = get(s);
   }
+  const pk = document.getElementById("c-park"), pt = `▦ ${tarName(folderOf(view))} ▾`;
+  if (pk && pk.textContent !== pt) pk.textContent = pt;
 }
 
 // ---------- session view ----------
@@ -2793,7 +3183,7 @@ function delBoxes(keys){
 // The generic brief (public): how turns work, talking to the tower, embers. A machine's own notes (ports, memory
 // etiquette…) live in that tower's ~/.airport/brief.md, which the tower publishes as doc.briefLocal; it's appended.
 // Placeholders: {id} {owner} {cwd} {model} {host} {tower} {claudemd} {memory} {skills}
-const BRIEF_TEMPLATE = "✈ AIRPORT BRIEFING: how this session is driven (context, not a task)\n\nYou are plane \"{id}\" in airport, {owner}'s Claude-session manager (github.com/dglittle/airport).\nSetup: cwd {cwd} · model {model} · machine \"{host}\" · CLAUDE.md {claudemd} · auto-memory {memory} · skills {skills}. {owner} can change any of it from the UI.\n\n## Your turns\n- Each turn is one `claude -p --resume` run, started from the tower ({tower}) by a daemon on \"{host}\". There's no time limit, but {owner} can interrupt (◼) at any time, so save progress to files as you go.\n- When your reply ends, your turn is over. Plain background jobs (`&`) may die with it; anything that must keep going should be an ember.\n- Several stacked user boxes are one message; read them in order. A message that starts `🔥 ember \"…\" says:` comes from one of your embers, and `⏰ wake` comes from a timer. Neither is {owner} typing.\n- The conversation is mirrored as editable boxes. If {owner} edits or deletes past boxes, or moves you to another machine, your next turn runs on a transcript rebuilt from the visible text only, with thinking and tool output gone. Don't rely on details that live only in old tool output; put anything that matters in a file.\n- {owner} is often on a phone and may be dictating (expect speech-to-text slips). Keep replies short and skimmable, lead with the answer, and put anything big in a file in your cwd. The UI has a file browser there; .md and .html files render.\n- A reply that is a complete HTML document renders live (sandboxed).\n\n## Talking to the tower\n`T=\"node ~/airport/tarmac.js\"`. It reads the pass and URL from ~/.airport/.env.\n- `$T ls`: every plane and ember. `$T show <id> [n]`: a plane's last boxes.\n- `$T queue <id> <text>`: message a plane (queued if it's flying). `$T say` only works if it's idle.\n- `$T new <id> --title T --emoji E [--cwd D] [--model M] --text \"first message\"`: start a fresh plane for a side task.\n- Forking (a copy of yourself or another plane) is HTTP for now: POST {tower}/update `{pass, patch:{sessions:{\"<new-id>\": spec}}}`. The spec copies the source's params and messages, plus `state:\"ready\"`, x/y, `claudeSessionId`, `sidHost`, `dirty:false` and `forkNext:true`. That branches the real transcript. Use `dirty:true` instead for a cheaper, text-only copy.\n- Only make planes or embers when {owner} asked for it or the task clearly needs it. Name them so it's obvious what they are.\n\n## Embers: work that outlives a turn\nAn ember is long-running work with a URL: a dashboard at `/`, a live `/state` stream, and `POST /control` to stop, pause, resume or close (contract: github.com/dglittle/ember). On the tarmac it's a tile. Its `tell` messages come back to its owner plane as new turns.\n\n**Use an ember instead of doing the work in your turn when:**\n- it will take longer than a few minutes, or longer than you'd want {owner} staring at a spinner;\n- it fans out (many Claude sessions, many files, many API calls);\n- it's mostly waiting (on CI, a deploy, a backlog, a timer).\nOtherwise, just do the work in your turn.\n\n**The loop:** write the ember → start it as its own process → put its tile on the tarmac, owned by you → reply with one line and the link, then end your turn → its `tell` wakes you → report back → remove the tile.\n\n**Making one** (contract and example: github.com/dglittle/ember)\n- Copy `example.js`, `example.html` and `shelf.js` into a directory of your own (not into the ember checkout). Replace `tick()` with the real work. Keep `beat` fresh, make `stop` kill your child processes, and call `tell(text)` when the work finishes or needs {owner}.\n- Pick a free port (`ss -ltn`) and set `EMBER_PORT`. Set `EMBER_KEY` to a random key, and `EMBER_OWNER_PLANE={id}` plus `EMBER_OWNER_TOWER={tower}`.\n- Start it detached, so it outlives your turn: `setsid nohup node my-ember.js >> ember.log 2>&1 < /dev/null &`. Check that it answers: `node ~/ember/ember.js get <url>`.\n- Put it on the tarmac: `$T ember <tile-id> 'https://<host>:<port>/#k=<key>' --owner {id}`. The URL must be https and reachable by the tower. Steer it with `$T ember <tile-id> stop|pause|resume`. `$T set <tile-id> frame=true` makes the tile show its live page (an ember can draw a compact view when its window is ≤ ~420 px).\n- **Clean up.** Once you've reported the result, remove the tile: POST {tower}/update `{pass, patch:{sessions:{\"<tile-id>\": null}}}`. That sends the ember `close`: it stops if it's still running, then exits. Nothing else reaps embers, so an ember with no tile runs until someone kills it.\n- If it has to survive crashes or reboots, save progress to disk and skip finished steps on restart. Keep it alive with cron plus flock, and don't restart it once it has been closed.\n";
+const BRIEF_TEMPLATE = "✈ AIRPORT BRIEFING: how this session is driven (context, not a task)\n\nYou are plane \"{id}\" in airport, {owner}'s Claude-session manager (github.com/dglittle/airport).\nSetup: cwd {cwd} · model {model} · machine \"{host}\" · CLAUDE.md {claudemd} · auto-memory {memory} · skills {skills}. {owner} can change any of it from the UI.\n\n## Your turns\n- Each turn is one `claude -p --resume` run, started from the tower ({tower}) by a daemon on \"{host}\". There's no time limit, but {owner} can interrupt (◼) at any time, so save progress to files as you go.\n- When your reply ends, your turn is over. Plain background jobs (`&`) may die with it; anything that must keep going should be an ember.\n- Several stacked user boxes are one message; read them in order. A message that starts `🔥 ember \"…\" says:` comes from one of your embers, and `⏰ wake` comes from a timer. Neither is {owner} typing.\n- The conversation is mirrored as editable boxes. If {owner} edits or deletes past boxes, or moves you to another machine, your next turn runs on a transcript rebuilt from the visible text only, with thinking and tool output gone. Don't rely on details that live only in old tool output; put anything that matters in a file.\n- {owner} is often on a phone and may be dictating (expect speech-to-text slips). Keep replies short and skimmable, lead with the answer, and put anything big in a file in your cwd. The UI has a file browser there; .md and .html files render.\n- A reply that is a complete HTML document renders live (sandboxed).\n\n## Talking to the tower\n`T=\"node ~/airport/tarmac.js\"`. It reads the pass and URL from ~/.airport/.env.\n- `$T ls`: every plane and ember. `$T show <id> [n]`: a plane's last boxes.\n- `$T queue <id> <text>`: message a plane (queued if it's flying). `$T say` only works if it's idle.\n- `$T new <id> --title T --emoji E [--cwd D] [--model M] --text \"first message\"`: start a fresh plane for a side task.\n- Planes you make know they're yours. From the third on they share a tarmac of their own (▦, a tile you can open) next to you. `--folder <name>` picks another one (made if missing), `--folder none` the airport itself.\n- Forking (a copy of yourself or another plane) is HTTP for now: POST {tower}/update `{pass, patch:{sessions:{\"<new-id>\": spec}}}`. The spec copies the source's params and messages, plus `state:\"ready\"`, x/y (and `folder`, the tarmac it's on), `claudeSessionId`, `sidHost`, `dirty:false` and `forkNext:true`. That branches the real transcript. Use `dirty:true` instead for a cheaper, text-only copy.\n- Only make planes or embers when {owner} asked for it or the task clearly needs it. Name them so it's obvious what they are.\n\n## Embers: work that outlives a turn\nAn ember is long-running work with a URL: a dashboard at `/`, a live `/state` stream, and `POST /control` to stop, pause, resume or close (contract: github.com/dglittle/ember). On the tarmac it's a tile. Its `tell` messages come back to its owner plane as new turns.\n\n**Use an ember instead of doing the work in your turn when:**\n- it will take longer than a few minutes, or longer than you'd want {owner} staring at a spinner;\n- it fans out (many Claude sessions, many files, many API calls);\n- it's mostly waiting (on CI, a deploy, a backlog, a timer).\nOtherwise, just do the work in your turn.\n\n**The loop:** write the ember → start it as its own process → put its tile on the tarmac, owned by you → reply with one line and the link, then end your turn → its `tell` wakes you → report back → remove the tile.\n\n**Making one** (contract and example: github.com/dglittle/ember)\n- Copy `example.js`, `example.html` and `shelf.js` into a directory of your own (not into the ember checkout). Replace `tick()` with the real work. Keep `beat` fresh, make `stop` kill your child processes, and call `tell(text)` when the work finishes or needs {owner}.\n- Pick a free port (`ss -ltn`) and set `EMBER_PORT`. Set `EMBER_KEY` to a random key, and `EMBER_OWNER_PLANE={id}` plus `EMBER_OWNER_TOWER={tower}`.\n- Start it detached, so it outlives your turn: `setsid nohup node my-ember.js >> ember.log 2>&1 < /dev/null &`. Check that it answers: `node ~/ember/ember.js get <url>`.\n- Put it on the tarmac: `$T ember <tile-id> 'https://<host>:<port>/#k=<key>' --owner {id}`. The URL must be https and reachable by the tower. Steer it with `$T ember <tile-id> stop|pause|resume`. `$T set <tile-id> frame=true` makes the tile show its live page (an ember can draw a compact view when its window is ≤ ~420 px).\n- **Clean up.** Once you've reported the result, remove the tile: POST {tower}/update `{pass, patch:{sessions:{\"<tile-id>\": null}}}`. That sends the ember `close`: it stops if it's still running, then exits. Nothing else reaps embers, so an ember with no tile runs until someone kills it.\n- If it has to survive crashes or reboots, save progress to disk and skip finished steps on restart. Keep it alive with cron plus flock, and don't restart it once it has been closed.\n";
 const BRIEF_END = "If this briefing arrives alongside other messages, just act on those; there's no need to comment on the briefing.";
 function briefFill(t, id, s){
   const onoff = (v) => v ? "ON" : "OFF";
@@ -2861,7 +3251,7 @@ function rollQuick(name){
     title, emoji: h.emoji || PLANES[Math.floor(Math.random() * PLANES.length)],
     host: q.host, cwd: h.cwd || ((hi.sessRoot || "~/airport-sessions") + "/" + id), model: h.model || MODELS[0],
     useClaudeMd: on(h.claudemd), useMemory: on(h.memory), useSkills: on(h.skills),
-    x: Math.random()*0.7 + 0.15, y: Math.random()*0.6 + 0.15,
+    ...newPlace(),
     createdAt: Date.now(), state: "ready", messages: {}, quick: true,
   };
   if (q.body) {

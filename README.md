@@ -47,7 +47,7 @@ sailing, auth, and two-account failover). Airport takes the best of both.
 
 ## The tarmac (spatial memory contract)
 
-The main view is a **square** (the apron). Sessions are planes parked on it at
+The main view is a **square** (an apron). Sessions are planes parked on it at
 x/y *fractions* of the square — and **every size on the apron is a fraction of
 the square's side too** (a plane's disc is ⅛ of the side). So the field is
 spatially IDENTICAL on your phone and your desktop: same places, same relative
@@ -62,6 +62,36 @@ flip the dot (unread ⇄ read, without opening it). The mark syncs to every
 device and stays until you open the plane again. Drag on empty tarmac
 to rubber-band select several planes; dragging any selected plane moves the
 whole group.
+
+**▦ Tarmacs inside the tarmac.** A tile can be a whole tarmac of its own: the
+same square, the same size, with its own planes (and more tarmacs) parked on
+it. Its face is a tiny picture of the real thing, everything where it's parked
+and ringed by its state (amber flying, purple unread, red failed, green hot);
+its pips add up everything inside, however deep: unread top-right, red **!** =
+a turn failed and you haven't looked, ⏭ queued.
+
+- **Go in and out.** Tap one: the tarmac you're on slides left (up on a tall
+  screen) and the new one takes the middle. Tap any empty spot of the one
+  peeking in, or pull it, to bring it back; or tap its name in the header
+  (`✈ airport › Lay of the land`), ‹, or Esc. The one you left stays peeking
+  until you ✕ it. A reload comes back to the tarmac you were on.
+- **Move things.** Drag between any two tarmacs on screen. Drop on a ▦ tile =
+  the next free place in it; hold over it and it slides open so you can choose
+  the place; hold at the screen's edge and the next tarmac slides in. Every
+  move has an undo. Planes, notes, embers and tarmacs all go anywhere (a
+  tarmac can't go inside itself).
+- **Make one.** Select some tiles and tap **▦ group** (each keeps its place),
+  or ＋ → ▦ tarmac. What you create with ＋ parks on the tarmac you're looking at.
+- **⋯** in the header: rename, mark everything in it read (long-press its tile
+  does that too), move it, or empty and remove it. Removing a tarmac never
+  deletes a plane: its tiles move up a level.
+- **Planes made by a plane** (`tarmac.js new` from its turn) remember it
+  (`parent`). From the third one on they get a tarmac together, beside it,
+  named after it; 💬 in that tarmac's header opens the plane that made them
+  with the question ready to send. Remove that tarmac and it won't make another.
+- A plane that's on a ▦ tarmac has a strip on top of its page: the tarmac's
+  name (tap to move the plane) and its neighbours, one tap away. On the airport
+  itself, "▦ airport ▾" in the flight plan does the same move.
 
 The page loads light: the tarmac needs every plane's settings and status but
 not its conversation, so a plane's boxes are fetched when you board it (a big
@@ -321,6 +351,9 @@ gpt-5.6-sol, …) keeps flying on it.
   its clock: the first wake comes one interval later, never immediately.
 - **tarmac.js** is a plain CLI over the tower (`ls`, `show`, `recent`, `say`, `queue`,
   `wake`, `new`, `set`, `usage`, `ember`), e.g. for a plane that oversees other planes.
+  `new --folder <name>` parks the plane on that ▦ tarmac (made if missing;
+  `none` = the airport). In a turn it knows which plane is asking: the ground
+  crew sets `AIRPORT_PLANE` to the plane's id.
 
 ## 🔥 Ember tiles: work longer than a turn
 
@@ -590,13 +623,17 @@ The doc:
   sessions: { "<id>": {
     kind,                       // absent = claude session; "note" = a 📝 text file (only title/emoji/x/y/text/editedAt apply);
                                 //   "ember" = a 🔥 ember tile (title/emoji/x/y/url/owner/em/emTold)
+                                //   "tarmac" = a ▦ tarmac to park tiles on (title/x/y/folder/lead)
     url, owner, emTold,         // 🔥 ember: its base URL (#k=key) · the plane its tells go to · newest tell handled
     frame,                      // 🔥 ember: true = the tile shows a live iframe of the ember's page instead of its picture
     em,                         // 🔥 ember summary, stamped by the tower: {status, title, emoji, done, total, msg,
                                 //   started, ended, error, usd, budget, controls:"stop,pause,…", stalled, conn}
     text, editedAt,             // 📝 note content + last-edit stamp
     title, emoji, host, cwd, model, systemPrompt, systemMode, tools,   // the params
-    x, y,                       // fractions of the apron square
+    x, y,                       // fractions of the square it's parked on
+    folder,                     // the ▦ tarmac it's parked on (any kind of tile); absent, gone or looping = the airport itself
+    parent, lead,               // the plane that made this plane · ▦ tarmac: the plane that made what's on it
+    noTarmac,                   // this plane's own ▦ tarmac was removed by hand: tarmac.js won't make another
     indent,                     // current detour depth — new boxes get depth stamped from this
     state, running, startedAt,  // ready | processing | offline
     turnSeen, doneTurns,        // replay guards for detached turns: "turn#n" of the newest box taken · the last 4 landed turn ids

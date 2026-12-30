@@ -8,8 +8,11 @@
 //   node ~/airport/tarmac.js say <id> <text…>       add a user box and fly it (fails if flying)
 //   node ~/airport/tarmac.js wake <id>              fire its ⏰ wake now (pump planes pump)
 //   node ~/airport/tarmac.js new <id> --title T --emoji E [--cwd DIR] [--model M]
-//                                [--host H] [--sys FILE] [--wake MIN] [--pump TEXT] [--text FIRST]
-//                                                   create a plane (and fly it if --text)
+//                                [--host H] [--sys FILE] [--wake MIN] [--pump TEXT] [--text FIRST] [--folder F]
+//                                                   create a plane (and fly it if --text). --folder = the ▦ tarmac
+//                                                   to park it on, by name or id (made if missing; "none" = the
+//                                                   airport). Without it, a plane's planes get a tarmac of their
+//                                                   own from the third on.
 //   node ~/airport/tarmac.js set <id> key=value …   patch plane params (numbers/true/false/null parsed)
 //   node ~/airport/tarmac.js usage                  5h / 7d use per account
 //   node ~/airport/tarmac.js recent [n]             the last n prompts across every plane, with the first line of each reply
@@ -39,6 +42,45 @@ const ago = (t) => { if (!t) return "never"; const m = Math.round((Date.now() - 
 const boxes = (s) => Object.keys(s.messages || {}).sort().map((k) => s.messages[k]);
 const one = (t, n) => String(t || "").replace(/\s+/g, " ").trim().slice(0, n);
 function flags(a) { const o = {}; for (let i = 0; i < a.length; i++) if (a[i].startsWith("--")) o[a[i].slice(2)] = a[i + 1], i++; return o; }
+
+// ---- ▦ tarmacs: a tile {kind:"tarmac", title, x, y, folder?, lead?}; any tile's `folder` = the tarmac it's parked on
+// (absent, or not a tarmac = the airport itself), x/y = where on that one ----
+const folderOf = (ss, id) => { const f = (ss[id] || {}).folder; return f && ss[f] && ss[f].kind === "tarmac" ? f : ""; };
+const spots = (ss, f, not = []) => Object.keys(ss).filter((k) => ss[k] && !not.includes(k) && folderOf(ss, k) === f).map((k) => [ss[k].x ?? 0.5, ss[k].y ?? 0.5]);
+const free = (pts, x, y) => pts.every(([a, b]) => Math.max(Math.abs(a - x), Math.abs(b - y) * 0.88) > 0.125);
+function spot(ss, f, by, not) {   // a free place: next in line on a tarmac, anywhere on the airport, or beside a tile
+  const pts = spots(ss, f, not);
+  if (by) for (const [dx, dy] of [[.14, 0], [-.14, 0], [0, .16], [0, -.16], [.14, .16], [-.14, .16], [.14, -.16], [-.14, -.16]]) {
+    const x = (by.x ?? 0.5) + dx, y = (by.y ?? 0.5) + dy;
+    if (x > 0.08 && x < 0.92 && y > 0.08 && y < 0.88 && free(pts, x, y)) return { x, y };
+  }
+  if (f) for (let i = 0; i < 15; i++) { const x = 0.13 + (i % 4) * 0.24, y = 0.13 + Math.floor(i / 4) * 0.235; if (free(pts, x, y)) return { x, y }; }
+  let p; for (let i = 0; i < 200; i++) { p = { x: 0.15 + Math.random() * 0.7, y: 0.15 + Math.random() * 0.6 }; if (free(pts, p.x, p.y)) break; }
+  return p;
+}
+const ME = process.env.AIRPORT_PLANE || "";   // the plane whose turn this is (its ground crew sets it)
+const park = (f, at) => (f ? { folder: f, ...at } : at);
+// where the new plane `id` parks → its {folder?, x, y}; anything else that has to change goes into `patch` (sessions)
+function parkNew(ss, parent, want, patch) {
+  if (want === "none") return spot(ss, "");
+  if (want) {
+    const w = want.toLowerCase(), t = Object.keys(ss).find((k) => ss[k] && ss[k].kind === "tarmac" && (k === want || String(ss[k].title || "").toLowerCase() === w));
+    if (t) return park(t, spot(ss, t));
+    const f = parent ? folderOf(ss, parent) : "", nid = "tarmac-" + (w.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30) || "new"), k = ss[nid] ? nid + "-" + Date.now().toString(36) : nid;
+    patch[k] = { kind: "tarmac", title: want, ...park(f, spot(ss, f, parent && ss[parent])), createdAt: Date.now(), ...(parent ? { lead: parent } : {}) };
+    return park(k, { x: 0.13, y: 0.13 });
+  }
+  if (!parent) return spot(ss, "");
+  const own = Object.keys(ss).find((k) => ss[k] && ss[k].kind === "tarmac" && ss[k].lead === parent);
+  if (own) return park(own, spot(ss, own));
+  const f = folderOf(ss, parent), sibs = Object.keys(ss).filter((k) => ss[k] && !ss[k].kind && ss[k].parent === parent && folderOf(ss, k) === f);
+  if (sibs.length < 2 || ss[parent].noTarmac) return park(f, spot(ss, f));   // noTarmac: its tarmac was removed by hand, so don't make another
+  const k = "tarmac-" + parent;   // the third one: a tarmac of their own, beside the plane that made them
+  patch[k] = { kind: "tarmac", title: ss[parent].title || parent, ...park(f, spot(ss, f, ss[parent], sibs)), lead: parent, createdAt: Date.now() };
+  const at = (i) => ({ x: 0.13 + (i % 4) * 0.24, y: 0.13 + Math.floor(i / 4) * 0.235 });
+  sibs.forEach((s, i) => { patch[s] = { folder: k, ...at(i) }; });
+  return park(k, at(sibs.length));
+}
 
 // the address a phone should open: AIRPORT_PUBLIC_URL, else the crew's AIRPORT_SERVER (wss→https), else BASE
 const PUBLIC = conf("AIRPORT_PUBLIC_URL", "") || conf("AIRPORT_SERVER", "").replace(/^ws/, "http") || BASE;
@@ -81,7 +123,7 @@ const PUBLIC = conf("AIRPORT_PUBLIC_URL", "") || conf("AIRPORT_SERVER", "").repl
       const flags = [s.running ? "✈ FLYING " + ago(s.startedAt) : "", s.wakeEvery ? "⏰" + s.wakeEvery + "m" : "",
         s.pumpText ? "⛽" : "", pend ? "pending:" + pend : "", s.wakeWait || s.queueWait || ""].filter(Boolean).join(" ");
       const online = (d.hosts || {})[s.host]?.online ? "" : " (offline)";
-      console.log(`${s.emoji || "·"} ${k} — "${s.title || k}" · ${s.host}${online} · ${s.model || "?"} · landed ${ago(s.lastRunEndedAt)} ago · turns ${s.turns || 0} · $${(s.costTotal || 0).toFixed(2)} ${flags}`);
+      console.log(`${s.emoji || "·"} ${k} — "${s.title || k}" · ${s.host}${online} · ${s.model || "?"} · landed ${ago(s.lastRunEndedAt)} ago · turns ${s.turns || 0} · $${(s.costTotal || 0).toFixed(2)}${folderOf(d.sessions, k) ? " · on ▦ " + d.sessions[folderOf(d.sessions, k)].title : ""} ${flags}`);
       console.log(`    cwd ${s.cwd || "?"}`);
       if (lastAi) console.log(`    last: ${one(lastAi.text, 220)}`);
     }
@@ -107,12 +149,15 @@ const PUBLIC = conf("AIRPORT_PUBLIC_URL", "") || conf("AIRPORT_SERVER", "").repl
     const cwd = f.cwd || path.join(os.homedir(), "airport-sessions", id);
     fs.mkdirSync(cwd, { recursive: true });
     const p = { title: f.title || id, emoji: f.emoji || "🛩", host: f.host || Object.keys(d.hosts || {}).find((h) => d.hosts[h].online) || "", cwd, model: f.model || "claude-opus-5-5",
-      x: 0.15 + Math.random() * 0.7, y: 0.15 + Math.random() * 0.6, createdAt: Date.now(), state: "ready",
+      createdAt: Date.now(), state: "ready",
       useMemory: false, useSkills: false, dirty: false, turns: 0, messages: {}, createdBy: "tarmac" };
     if (f.sys) { p.systemPrompt = fs.readFileSync(f.sys, "utf8"); p.systemMode = "append"; }
     if (f.wake) p.wakeEvery = Number(f.wake);
     if (f.pump) p.pumpText = f.pump;
-    console.log("update", JSON.stringify(await post("/update", { patch: { sessions: { [id]: p } } })));
+    const parent = d.sessions[ME] && !d.sessions[ME].kind ? ME : "", more = {};
+    if (parent) p.parent = parent;
+    Object.assign(p, parkNew(d.sessions, parent, f.folder, more));
+    console.log("update", JSON.stringify(await post("/update", { patch: { sessions: { ...more, [id]: p } } })));
     if (f.text) console.log("run", JSON.stringify(await post("/run", { id, text: f.text })));
   } else if (cmd === "set") {
     const p = {};
@@ -131,8 +176,10 @@ const PUBLIC = conf("AIRPORT_PUBLIC_URL", "") || conf("AIRPORT_SERVER", "").repl
     if (d.sessions[id]) throw new Error("tile exists: " + id);
     const f = flags(rest.slice(1));
     if (f.owner && !(d.sessions[f.owner] && !d.sessions[f.owner].kind)) throw new Error("no plane " + f.owner);
-    const p = { kind: "ember", url, emTold: Date.now(), x: 0.15 + Math.random() * 0.7, y: 0.15 + Math.random() * 0.6, createdAt: Date.now(), createdBy: "tarmac" };
+    const p = { kind: "ember", url, emTold: Date.now(), createdAt: Date.now(), createdBy: "tarmac" };
     if (f.owner) p.owner = f.owner;
+    const near = f.owner || ME, on = near && d.sessions[near] ? folderOf(d.sessions, near) : "";   // on its plane's tarmac
+    Object.assign(p, park(on, spot(d.sessions, on)));
     if (f.title) p.title = f.title;
     if (f.emoji) p.emoji = f.emoji;
     console.log("update", JSON.stringify(await post("/update", { patch: { sessions: { [id]: p } } })));
@@ -143,6 +190,6 @@ const PUBLIC = conf("AIRPORT_PUBLIC_URL", "") || conf("AIRPORT_SERVER", "").repl
     let c = null; try { c = JSON.parse(d.codexUsage || "null"); } catch (_) {}
     if (c && c.windows) console.log(`gpt (OpenAI${c.plan ? ", " + c.plan : ""}): ${c.windows.map((w) => (w.min <= 300 ? "5h" : w.min >= 10080 ? "7d" : Math.round(w.min / 60) + "h") + " " + Math.round(w.used) + "%").join(" · ")} · as of the last codex run, ${ago(c.at)} ago`);
   } else {
-    console.log(fs.readFileSync(__filename, "utf8").split("\n").filter((l) => l.startsWith("//")).slice(0, 21).join("\n"));
+    console.log(fs.readFileSync(__filename, "utf8").split("\n").filter((l) => l.startsWith("//")).slice(0, 24).join("\n"));
   }
 })().catch((e) => { console.error("tarmac: " + e.message); process.exit(2); });
