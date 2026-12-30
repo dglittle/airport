@@ -80,6 +80,10 @@ a turn failed and you haven't looked, ⏭ queued.
   (`✈ airport › Lay of the land`), ‹, or Esc. The one you left stays peeking
   until you ✕ it or tap empty tarmac (with tiles selected, that tap clears
   the selection first). A reload comes back to the tarmac you were on.
+- **Light from out of sight.** Something ready on a tarmac further up (the one
+  before, or any above it) but past the edge of the screen shines in as a soft
+  white light at that edge, level with where it's parked. `--glow` near the top
+  of `airport.html` sets how strong.
 - **Move things.** Drag between any two tarmacs on screen. Drop on a ▦ tile =
   the next free place in it; hold over it and it slides open so you can choose
   the place; hold at the screen's edge and the next tarmac slides in. Every
