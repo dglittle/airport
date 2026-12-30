@@ -89,7 +89,17 @@ a turn failed and you haven't looked, ⏭ queued.
   (`parent`). From the third one on they get a tarmac together, beside it,
   named after it; 💬 in that tarmac's header opens the plane that made them
   with the question ready to send. Remove that tarmac and it won't make another.
-- A plane that's on a ▦ tarmac has a strip on top of its page: the tarmac's
+- **A plane is a square too.** Tap one and the tarmac slides over the same way;
+  the plane's square has two things: its latest response (the type shrinks a
+  little so all of it shows, and on a tall screen the square stretches down for
+  a long one; one that's still too long starts at its top and scrolls)
+  and the box to type or 🎙 dictate in. While it's flying there's one more line:
+  how long, and what you sent. ⚡ becomes ⏭ (queue) and ◼ stops it. Tap the
+  tarmac, ‹ or Esc to go back, or another plane on it to swap. **⤢ full page**
+  on its corner is everything else (every box, files, terminal, flight plan);
+  ‹ there comes back to the square. Notes, embers and brand-new planes open
+  their full page.
+- A plane that's on a ▦ tarmac has a strip on top of its full page: the tarmac's
   name (tap to move the plane) and its neighbours, one tap away. On the airport
   itself, "▦ airport ▾" in the flight plan does the same move.
 

@@ -255,6 +255,30 @@
   .pip.n{ top:-9px; right:-9px; background:var(--new); color:#1c0b3d; box-shadow:0 0 8px rgba(183,140,255,.7); }
   .pip.e{ top:-9px; left:-9px; background:var(--bad); color:#fff; } .pip.e.r{ left:auto; right:-9px; }
   .pip.q{ bottom:-5px; right:-9px; background:var(--panel2); color:var(--ink); border-color:var(--rule); }
+  /* a plane as the last square of the row: its latest response and the composer (moved in here), nothing else */
+  .plane.opent:not(.tar){ outline:2px solid var(--accent); outline-offset:3px; }
+  .apron.psq{ display:flex; flex-direction:column; background:var(--panel); border-style:solid; border-color:#3a5384; touch-action:auto; }
+  .psq.off > *:not(.legend){ pointer-events:none; }
+  .psq .sqr{ flex:1 1 0; min-height:0; overflow-y:auto; overflow-x:hidden; touch-action:pan-y; overscroll-behavior:contain; padding:18px 14px 8px; }
+  .psq .sqr.old{ opacity:.5; }   /* you've written since: this one is the answer before that */
+  .psq .sqr.more{ -webkit-mask-image:linear-gradient(#000 calc(100% - 34px),transparent); mask-image:linear-gradient(#000 calc(100% - 34px),transparent); }
+  .psq .sqr:has(.htmlframe){ padding:14px 8px 6px; } .psq .htmlframe{ height:100%; margin:0; display:block; } .psq .sqr .text:has(.htmlframe){ height:100%; }
+  .psq .text{ line-height:1.42; white-space:pre-wrap; overflow-wrap:anywhere; } .psq .text.md{ white-space:normal; } .psq .text.err{ color:var(--bad); }
+  .psq .text.md pre{ font-size:.86em; } .psq .text.md table{ font-size:.9em; } .psq .text.md pre, .psq .text.md table{ touch-action:pan-x pan-y; }
+  .psq .text.none{ color:var(--dim); text-align:center; padding-top:18%; }
+  .psq .sqst{ flex:0 0 auto; padding:2px 14px 3px; font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .psq .sqst:empty{ display:none; } .psq .sqst b{ color:var(--run); font-weight:600; } .psq .sqst b.e{ color:var(--bad); }
+  .psq .sqfull{ position:absolute; z-index:6; top:0; right:calc(var(--S)*.05); transform:translateY(-54%); height:22px; padding:0 9px; border:0; border-radius:11px; background:#22365c; color:var(--ink);
+    font:700 12px -apple-system,system-ui,sans-serif; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .psq .sqfull::after{ content:""; position:absolute; inset:-12px -10px; } .psq.off .sqfull{ display:none; }
+  .psq > .legend{ max-width:62%; } .legend img{ width:15px; height:15px; border-radius:4px; object-fit:cover; flex:0 0 auto; }
+  .psq #composer.on{ position:relative; display:flex; align-items:flex-end; gap:7px; padding:7px 8px 8px; border-radius:0 0 calc(var(--S)*.03) calc(var(--S)*.03); }
+  .psq #box{ flex:1 1 0; width:auto; min-width:0; }
+  .psq #interim, .psq #dm, .psq .controls > :not(#dictbtn):not(#stopbtn):not(#runbtn){ display:none; }
+  .psq .controls{ flex:0 0 auto; margin:0; } .psq .controls button{ flex:none; white-space:nowrap; height:46px; min-width:46px; padding:0 14px; }
+  .psq:not(.big) .controls button{ padding:0; font-size:0; } .psq:not(.big) .controls button::before{ font-size:18px; }
+  .psq:not(.big) #dictbtn::before{ content:"🎙"; } .psq:not(.big) #stopbtn::before{ content:"◼"; } .psq:not(.big) #runbtn::before{ content:"⚡"; } .psq:not(.big) #runbtn.queue::before{ content:"⏭"; }
+  .psq .hintline{ position:absolute; left:10px; right:10px; bottom:calc(100% + 24px); margin:0; padding:6px 10px; border-radius:9px; background:var(--panel2); color:var(--ink); font-size:11px; line-height:1.35; } .psq .hintline:empty{ display:none; }
   .plane.lifted{ opacity:.12; }
   .plane.drop{ transform:translate(-50%,-50%) scale(1.22); transition:transform .15s; z-index:5; filter:brightness(1.35); box-shadow:0 0 0 3px var(--accent),0 0 26px rgba(232,161,60,.75); }
   .plane.pop{ animation:tarpop .3s; } @keyframes tarpop{ 40%{ scale:1.18; } }
@@ -1126,11 +1150,13 @@ function fmtFly(ms){
 // undefined leaked here and made never-flown planes blink green on render parity (7/18)
 function isUnread(s){
   if (s.markedUnread) return true;   // ✉ marked unread by hand: stays until the plane is opened again
+  if (sqOn && s === sessions()[sqOn]) return false;   // its square is in front of you (other devices still see the dot until you leave it)
   if (s.kind === "note") return (s.editedAt || 0) > (s.seenAt || 0);  // edited on another device
   if (s.kind === "ember") return ((s.em && s.em.ended) || 0) > (s.seenAt || 0);   // finished since you looked
   return !s.running && s.lastRunEndedAt && s.lastRunEndedAt > (s.seenAt || 0);
 }
-function hint(t){ $("hintline").textContent = t || ""; }
+let hintT = 0;
+function hint(t){ $("hintline").textContent = t || ""; clearTimeout(hintT); if (sqOn && t) hintT = setTimeout(() => { if (sqOn) $("hintline").textContent = ""; }, 7000); }
 const PLANES = ["🛩","✈️","🛫","🛬","🚁","🛸","🚀","🎈"];
 // plane image (anyone can POST /icon): served by the tower
 function iconUrl(id, s){ return s && s.iconV ? BASE + "/icon/" + encodeURIComponent(id) + ".png?v=" + s.iconV : null; }
@@ -1174,13 +1200,13 @@ function connect(){
   setStat("warn", "connecting…");
   ws = new WebSocket(wsUrl());
   ws.onopen = () => { send({ type: "auth", role: "browser", pass: localStorage.getItem(LS_PASS) || "", name: deviceGuess(),
-    lite: true, open: [view || (!placeRestored && place().plane)].filter(Boolean) }); };
+    lite: true, open: [view || sqOn, !placeRestored && place().plane, !tarRestored && place().tar].filter(Boolean) }); };
   ws.onmessage = (e) => {
     let m; try { m = JSON.parse(e.data); } catch(_) { return; }
     if (m.type === "doc") {
       reconnectDelay = 1500;
       doc = m.doc; loaded = m.lite ? new Set(m.open || []) : null;
-      setStat("ok", "live"); needPlane(view); render(); checkPageVer(); outboxCheck();
+      setStat("ok", "live"); needPlane(talkTo()); render(); checkPageVer(); outboxCheck();
       if (!placeRestored) {
         placeRestored = true;
         const pn = place().plane;
@@ -1256,7 +1282,7 @@ setInterval(checkPageVer, 5000);
 
 // ---------- header / views ----------
 $("back").addEventListener("click", () => { if (view) closeSession(); else if (tarAt) tarGo(tarPath[tarAt - 1]); });
-$("unreadbtn").addEventListener("click", () => { const id = view; closeSession(); if (!view && sessions()[id]) markUnread(id, true); });
+$("unreadbtn").addEventListener("click", () => { const id = view; if (isPlane(tarPath[tarAt])) tarAt--; closeSession(); if (!view && sessions()[id]) markUnread(id, true); });
 $("gear").addEventListener("click", () => serverSheet());
 
 // restore = the page came back to the plane it had open (a reload), not you opening it: a ✉ mark stays
@@ -1264,12 +1290,15 @@ function openSession(id, restore){
   if (isTar(id)) return tarGo(id);
   $("say").classList.remove("on");   // it would sit on the strip
   if (view !== id) closeTerm();
+  if (sqOn && sqOn !== id) sqSwitch(null);
+  sqOn = null;
+  if (isPlane(tarPath[tarAt])) { tarPath = tarChain(isPlane(id) ? id : folderOf(id)); tarAt = tarPath.length - 1; }   // opened from its square: ‹ goes back to that, or to the neighbour's you hopped to
   view = id; editing = null; confirming = null;
   needPlane(id);
-  placePut(p => { p.plane = id; });
+  placePut(p => { p.plane = id; p.tar = tarPath[tarAt]; });
   patch({ sessions: { [id]: restore || !sess(id).markedUnread ? { seenAt: Date.now() } : { seenAt: Date.now(), markedUnread: null } } });
   loadDraft(id);
-  render();
+  render(); autoGrow();
   const rel = (place().files || {})[id];
   if (rel && !expState().sel) openFile(rel, (place().edits || {})[id]);
   setTimeout(() => { feedEl.scrollTop = feedEl.scrollHeight; }, 0);
@@ -1293,7 +1322,7 @@ function markUnread(id, on){
 }
 function render(){
   if (view && !sessions()[view]) view = null; // deleted under us
-  if (view) { const t = $("hdr-title"); t._html = null; t.classList.remove("crumbs"); $("tarask").style.display = $("tarmore").style.display = "none"; }
+  if (view) { seatComposer($("claudecol")); composer.inert = false; const t = $("hdr-title"); t._html = null; t.classList.remove("crumbs"); $("tarask").style.display = $("tarmore").style.display = "none"; }
   renderStrip();
   $("unreadbtn").style.display = view ? "block" : "none";
   renderGauge();
@@ -1691,7 +1720,8 @@ const DISC = 0.125;            // disc side as a fraction of the square's side
 let APRON_S = 300;             // the square's set side. Drag math MUST use this, not
                                // clientWidth (which excludes the border → release jump)
 let tarW = 0, tarH = 0, tarV = true, tarPitch = 0;   // the stage; tarV = tall screen: the squares slide up/down
-const here = () => tarPath[tarAt];
+const isPlane = (id) => !!id && !!sessions()[id] && !sess(id).kind;
+const here = () => isPlane(tarPath[tarAt]) ? tarPath[tarAt - 1] || "" : tarPath[tarAt];   // the tarmac you're on (or the one the plane in the middle is parked on)
 const isTar = (id) => (sessions()[id] || {}).kind === "tarmac";
 // where a tile is really parked. A folder that's gone, isn't a tarmac or loops back = the airport: never lost
 function folderOf(id){
@@ -1702,7 +1732,7 @@ function folderOf(id){
 }
 const parkedOn = (f) => Object.keys(sessions()).filter((id) => sessions()[id] && folderOf(id) === f);
 const allIn = (f) => parkedOn(f).flatMap((id) => isTar(id) ? allIn(id) : [id]);   // everything inside, however deep
-const tarChain = (id) => { const c = []; for (let k = id; k && isTar(k); k = folderOf(k)) c.unshift(k); return ["", ...c]; };
+const tarChain = (id) => { const c = []; for (let k = id; k && (isTar(k) || k === id && isPlane(k)); k = folderOf(k)) c.unshift(k); return ["", ...c]; };
 const tarName = (f) => f ? sess(f).title || f : "airport";
 const nameOf = (id) => { const s = sess(id); return s.kind === "ember" ? tileTitle(id, s) : s.title || id; };
 const spot = (id) => { const s = sess(id); return [typeof s.x === "number" ? s.x : 0.5, typeof s.y === "number" ? s.y : 0.5]; };
@@ -1725,18 +1755,18 @@ const tileIcon = (id) => { const s = sess(id); return iconImg(id, s, "") + `<spa
 
 // after anything moves: keep the middle one in the middle, drop squares that aren't in line any more
 function tarSettle(){
-  let f = here();
-  if (f && !isTar(f)) f = tarPath.slice(0, tarAt).reverse().find((k) => !k || isTar(k)) || "";
+  let f = tarPath[tarAt];
+  if (f && !isTar(f) && !isPlane(f)) f = tarPath.slice(0, tarAt).reverse().find((k) => !k || isTar(k)) || "";
   const rest = tarPath.slice(tarAt + 1), p = tarChain(f);
   tarAt = p.length - 1;
-  for (const k of rest) { if (isTar(k) && folderOf(k) === p[p.length - 1]) p.push(k); else break; }
+  for (const k of rest) { if ((isTar(k) || isPlane(k)) && folderOf(k) === p[p.length - 1]) p.push(k); else break; }
   tarPath = p;
 }
 function tarGo(f){   // slide this one into the middle
   const at = tarPath.indexOf(f);
   if (at >= 0) tarAt = at; else { tarPath = tarChain(f); tarAt = tarPath.length - 1; }
   selected.clear();
-  placePut((p) => { p.tar = here(); });
+  placePut((p) => { p.tar = tarPath[tarAt]; });
   renderTarmac();
 }
 const tarSquare = (f) => [...$("rail").children].find((e) => e.dataset.tar === f);
@@ -1746,21 +1776,80 @@ function railTo(px = 0){
   $("rail").style.transform = `translate(${(tarW - APRON_S) / 2 + (tarV ? 0 : o)}px,${(tarH - APRON_S) / 2 + (tarV ? o : 0)}px)`;
 }
 
+// ---- a plane is a square in the row too (always the last one): its latest response, and the composer moved in under it.
+// sqOn = the plane whose square is in the middle; talkTo() = the plane the composer is for, there or on the full page.
+let sqOn = null;
+const talkTo = () => view || sqOn;
+function seatComposer(el){ if (composer.parentNode === el) return; el.appendChild(composer); box.rows = el.id ? 2 : 1; }
+function sqSwitch(id, restore){
+  const was = sqOn, mp = {};
+  if (was) stopModeSafe();
+  sqOn = id;
+  if (was && sessions()[was]) mp[was] = { seenAt: Date.now() };
+  if (id) {
+    needPlane(id); hint("");
+    mp[id] = restore || !sess(id).markedUnread ? { seenAt: Date.now() } : { seenAt: Date.now(), markedUnread: null };
+    if (!restore && !("ontouchstart" in window)) setTimeout(() => { if (sqOn === id && !view && !document.querySelector(".overlay")) box.focus({ preventScroll: true }); }, 60);
+  }
+  if (Object.keys(mp).length) patch({ sessions: mp });
+}
+const lastReply = (bs) => bs.filter((b) => b.role === "ai" && String(b.text || "").trim()).pop();
+function renderSquare(el, id, kb){   // kb: typing on a phone
+  const s = sess(id), bs = boxesOf(s), b = lastReply(bs), r = el.querySelector(".sqr"), key = id + ":" + (b ? b.key : "");
+  const fmt = b && (fmtOverride[key] || guessFmt(b.text)), imgs = b ? [...b.text.matchAll(PASTE_IMG_RE)].map((m) => m[1]) : [];
+  const h = !b ? `<div class="text none">${planeLoaded(id) ? "Nothing from it yet" : "loading…"}</div>`
+    : `<div class="text${fmt === "md" ? " md" : ""}${b.err ? " err" : ""}">${fmt === "html" ? `<iframe class="htmlframe" sandbox="allow-scripts"></iframe>` : fmt === "md" ? mdHtml(b.text) : esc(b.text)}</div>`
+      + (imgs.length ? `<div class="pastethumbs">${imgs.map((u) => `<img data-pimg="${esc(u)}" alt="${esc(u)}" onclick="this.classList.toggle('big')">`).join("")}</div>` : "");
+  // one line, only while something's going on: what it's doing, and what you sent since that response
+  const mine = bs.filter((x) => x.role === "user" && !x.brief && (!b || x.key > b.key)), said = mine[mine.length - 1], q = queuedIn(s);
+  const st = [s.running ? `<b>✈ ${fmtFly(Date.now() - (s.startedAt || Date.now()))}</b>` : s.lastError ? /^(interrupted|stopped)/.test(s.lastError) ? "<b>◼ stopped</b>" : `<b class="e">✗ ${esc(String(s.lastError).slice(0, 160))}</b>` : "",
+    q ? `⏭ ${q} queued` : "", said ? "you: " + esc(said.text.trim().replace(/\s+/g, " ").slice(0, 160)) : ""].filter(Boolean).join(" · ");
+  const se = el.querySelector(".sqst");
+  if (se._html !== st) { se._html = st; se.innerHTML = st; }
+  const sig = fmt === "html" ? "html" + b.text : h;
+  if (r._html !== sig) {
+    r._html = sig; r.innerHTML = h;
+    const fr = r.querySelector(".htmlframe"); if (fr) fr.srcdoc = b.text;
+    if (r._key !== key) r.scrollTop = 0;
+    r._key = key;
+    r.querySelectorAll("img[data-pimg]").forEach(fillPasteImg);
+  }
+  r.classList.toggle("old", !!(b && said));
+  // the type shrinks so the whole response shows. If that's not enough, the square grows down into the empty space a tall
+  // screen has under it; a response too long even for that gets a normal size and scrolls, from its top.
+  const fit = [key, sig.length, !!st, APRON_S, kb ? "" : tarH].join();
+  if (r._fit !== fit && !(r._len === key + sig.length && (kb || typingNow() && box.value))) {   // not under you while you type
+    const t = r.firstElementChild, big = APRON_S > 560, low = big ? 13.5 : 12;
+    const tryAll = () => { for (let px = big ? 18 : 16; px >= low; px -= .5) { t.style.fontSize = px + "px"; if (r.scrollHeight <= r.clientHeight + 1) return true; } };
+    if (!kb) { el._tall = false; el.style.height = APRON_S + "px"; }
+    let ok = tryAll();
+    if (!ok && !kb && sqTall() > APRON_S + 20) { el._tall = true; el.style.height = sqTall() + "px"; ok = tryAll(); }
+    if (!ok) t.style.fontSize = (big ? 16 : 14) + "px";
+    r._fit = fit; r._len = key + sig.length;
+  }
+  sqMore(r);
+}
+const sqTall = () => (tarH + APRON_S) / 2 - 10;
+const sqMore = (r) => r.classList.toggle("more", r.scrollHeight - r.clientHeight - r.scrollTop > 6);
+
 function renderTarmac(){
   cockpitOff();
+  if (towerLive()) setStat("ok", "live");   // a plane's page puts its own word there
   if (termOn || term) closeTerm();
   if (noteEd) destroyNote();
   hideEmber();
   $("termbtn").style.display = "none";
   $("trimbtn").style.display = "none";
   $("hdr-icon").classList.remove("on");
-  if (!tarRestored && doc[0]) { tarRestored = true; const f = place().tar; if (f && isTar(f)) { tarPath = tarChain(f); tarAt = tarPath.length - 1; } }   // a reload comes back to the same tarmac
+  const restore = !tarRestored && !!doc[0];
+  if (restore) { tarRestored = true; const f = place().tar; if (f && (isTar(f) || isPlane(f))) { tarPath = tarChain(f); tarAt = tarPath.length - 1; } }   // a reload comes back to the same tarmac
   tarSettle();
+  const mid = isPlane(tarPath[tarAt]) ? tarPath[tarAt] : null;
+  if (mid !== sqOn) sqSwitch(mid, restore);
   for (const id of [...selected]) if (!sessions()[id]) selected.delete(id);  // deleted under us
   renderTarHead();
   $("selcount").textContent = selected.size + " selected";
   $("selchip").classList.toggle("on", selected.size > 0 && !tarDrag);
-  composer.classList.remove("on");
   feedEl.classList.remove("on");
   colsEl.classList.remove("on");
   $("laybtn").style.display = "none";
@@ -1769,34 +1858,48 @@ function renderTarmac(){
   // each tarmac is a SQUARE — biggest that fits, the same size for all of them; positions AND sizes are
   // fractions of it, so the field looks the same on phone and desktop. With more than one in the row it
   // shrinks a little if it must (a nearly square window), so the neighbours still show.
-  tarW = tarmacEl.clientWidth; tarH = tarmacEl.clientHeight; tarV = tarH >= tarW;
+  // Typing in a plane's square on a phone: the keyboard may shrink the window, and nothing should turn or resize but that square.
+  const w0 = tarW, kb = !!sqOn && document.activeElement === box && "ontouchstart" in window && w0 === tarmacEl.clientWidth;
+  tarW = tarmacEl.clientWidth; tarH = tarmacEl.clientHeight; if (!kb) tarV = tarH >= tarW;
   const gap = tarV ? 24 : 26, many = tarPath.length > 1;
   let S = Math.min(tarW, tarH) - (many && !tarV ? 26 : 10);
   if (many) S = Math.min(S, Math.max(tarW, tarH) - 2 * (gap + 62));
-  APRON_S = S = Math.max(200, S);
+  APRON_S = S = kb ? APRON_S : Math.max(200, S);
   tarPitch = S + gap;
   tarmacEl.style.setProperty("--S", S + "px");
   $("ghosts").style.setProperty("--S", S + "px");
   $("emptytarmac").style.display = Object.keys(sessions()).length ? "none" : "flex";
   const rail = $("rail"), had = rail.children.length;
-  for (const el of [...rail.children]) if (!tarPath.includes(el.dataset.tar)) el.remove();
+  for (const el of [...rail.children]) if (!tarPath.includes(el.dataset.tar)) { if (el.contains(composer)) seatComposer($("claudecol")); el.remove(); }
   tarPath.forEach((f, i) => {
     let el = tarSquare(f);
+    const sq = isPlane(f);
     if (!el) {
       el = document.createElement("div");
-      el.className = "apron"; el.dataset.tar = f;
-      el.innerHTML = `<div class="tiles"></div><div class="selbox"></div><div class="nobody"></div><button class="addplane" aria-label="new">＋</button><div class="legend"></div>`;
+      el.className = "apron" + (sq ? " psq" : ""); el.dataset.tar = f;
+      el.innerHTML = sq ? `<div class="sqr"></div><div class="sqst"></div><button class="sqfull" title="the full page: every box, files, terminal, flight plan">⤢ full page</button><div class="legend"></div>` : `<div class="tiles"></div><div class="selbox"></div><div class="nobody"></div><button class="addplane" aria-label="new">＋</button><div class="legend"></div>`;
       rail.appendChild(el);
+      if (sq) el.firstElementChild.addEventListener("scroll", (e) => sqMore(e.target), { passive: true });
       if (had) { el.style.setProperty(tarV ? "--iy" : "--ix", "70px"); el.classList.add("in"); setTimeout(() => el.classList.remove("in"), 320); }
     }
-    el.classList.toggle("sub", !!f);
+    el.classList.toggle("sub", !!f && !sq);
     el.classList.toggle("off", i !== tarAt);
     el.classList.toggle("target", !!(tarDrag && tarDrag.hit && !tarDrag.hit.into && tarDrag.hit.f === f && f !== tarDrag.from));
     el.style.left = (tarV ? 0 : i * tarPitch) + "px"; el.style.top = (tarV ? i * tarPitch : 0) + "px";
-    const lg = el.querySelector(".legend"), lh = i !== tarAt || f ? `<span class="nm">${f ? "" : "✈ "}${esc(tarName(f))}</span>` + (i > tarAt ? `<span class="cnt">${tallyHTML(f)}</span><button data-put="${esc(f)}" aria-label="put away" title="put this one away">✕</button>` : "") : "";
+    const lg = el.querySelector(".legend"), lh = i !== tarAt || f ? (sq ? iconImg(f, sess(f), "") || `<span>${esc(emojiFor(f, sess(f)))}</span>` : "") + `<span class="nm">${f ? "" : "✈ "}${esc(tarName(f))}</span>` + (i > tarAt ? `<span class="cnt">${sq ? sess(f).running ? `<span class="c-run">✈</span>` : "" : tallyHTML(f)}</span><button data-put="${esc(f)}" aria-label="put away" title="put this one away">✕</button>` : "") : "";
     if (lg._html !== lh) { lg._html = lh; lg.innerHTML = lh; }
     lg.style.display = lh ? "" : "none";
     lg.classList.toggle("bot", i < tarAt && tarV); lg.classList.toggle("rt", i < tarAt && !tarV); lg.classList.toggle("lf", i > tarAt && !tarV);
+    if (sq) {
+      const low = kb && tarH < S;   // the keyboard took its room
+      el.style.height = (low ? tarH - 30 : el._tall ? sqTall() : S) + "px";
+      if (low) el.style.top = parseFloat(el.style.top) + (S - tarH + 30) / 2 + "px";
+      el.classList.toggle("big", S > 560);
+      composer.classList.add("on"); composer.inert = i !== tarAt;
+      if (composer.parentNode !== el || (sqOn && el._sq !== sqOn)) { seatComposer(el); loadDraft(f); }
+      el._sq = sqOn;
+      return renderSquare(el, f, kb);
+    }
     const ids = parkedOn(f), box = el.querySelector(".tiles"), seen = new Set(ids);
     const nobody = !ids.length && f ? `Empty for now. Drag planes here from the tarmac ${tarV ? "above" : "on the left"}, or roll one out with ＋` : "";
     if (el._nobody !== nobody) { el._nobody = nobody; el.querySelector(".nobody").textContent = nobody; }
@@ -1811,18 +1914,20 @@ function renderTarmac(){
       dressTile(p, id, sess(id));
     }
   });
+  if (!isPlane(tarPath[tarPath.length - 1])) composer.classList.remove("on");
   if (!tarPan) railTo();
 }
+tarmacEl.addEventListener("scroll", () => { tarmacEl.scrollTop = tarmacEl.scrollLeft = 0; });   // a focused box may scroll it into view: the rail does the sliding
 // the header on the tarmac: ✈ airport › Lay of the land › Reviews, each one tappable
 function renderTarHead(){
-  const f = here(), hh = hosts(), up = Object.keys(hh).filter(hostUp), t = $("hdr-title");
+  const f = tarPath[tarAt], sq = isPlane(f), s = sess(f), hh = hosts(), up = Object.keys(hh).filter(hostUp), t = $("hdr-title");
   $("back").style.display = tarAt ? "block" : "none";
   const h = tarAt ? tarPath.slice(0, tarAt + 1).map((k, i) => `${i ? "<i>›</i>" : ""}<button class="crumb${i === tarAt ? " cur" : ""}" data-go="${esc(k)}">${i ? esc(tarName(k)) : tarAt > 1 && innerWidth <= 600 ? "✈" : "✈ airport"}</button>`).join("") : "✈ airport";
   if (t._html !== h) { t._html = h; t.innerHTML = h; if (tarAt) t.scrollLeft = 1e5; }
   t.classList.toggle("crumbs", tarAt > 0);
-  $("hdr-sub").textContent = f ? tallyWords(f) : up.length ? "airfields up: " + up.join(", ") : "no ground crew online";
-  $("tarmore").style.display = f ? "block" : "none";
-  $("tarask").style.display = f && tarLead(f) ? "block" : "none";
+  $("hdr-sub").textContent = sq ? (s.running ? "flying" : s.lastRunEndedAt ? "landed " + ago(s.lastRunEndedAt) + " ago" : "new") + (hostUp(s.host) ? "" : " · " + (s.host || "its machine") + " is offline") : f ? tallyWords(f) : up.length ? "airfields up: " + up.join(", ") : "no ground crew online";
+  $("tarmore").style.display = f && !sq ? "block" : "none";
+  $("tarask").style.display = f && !sq && tarLead(f) ? "block" : "none";
 }
 const tarLead = (f) => { const l = sess(f).lead; return l && sessions()[l] && !sess(l).kind ? l : null; };   // the plane that made these
 
@@ -1833,7 +1938,7 @@ function dressTile(el, id, s){
   el.classList.toggle("note", isNote);
   el.classList.toggle("ember", isEmber);
   el.classList.toggle("tar", isT);
-  el.classList.toggle("opent", isT && tarPath.includes(id));
+  el.classList.toggle("opent", tarPath.includes(id));
   el.classList.toggle("live", isEmber && ["running", "starting", "stopping"].includes(emSt));
   el.classList.toggle("bad", isEmber && ["failed", "stalled", "unreachable"].includes(emSt));
   el.classList.toggle("gone", isEmber && !!s.frame && (emSt === "unreachable" || emSt === "stalled"));
@@ -2056,9 +2161,9 @@ function flipUnread(id){
 const buzz = (n) => { if (navigator.vibrate) try { navigator.vibrate(n); } catch (_) {} };
 const tarKeys = (e) => e.metaKey || e.ctrlKey || e.shiftKey;
 tarmacEl.addEventListener("pointerdown", (e) => {
-  if (view || e.button > 0 || tarPress || tarBand || tarPan || e.target.closest("button, #selchip")) return;   // right-click: the contextmenu below
+  if (view || e.button > 0 || tarPress || tarBand || tarPan || e.target.closest("button, #selchip, .psq:not(.off)")) return;   // right-click: the contextmenu below
   const tile = e.target.closest(".plane"), sq = e.target.closest(".apron");
-  if (!sq && here() !== "") return;
+  if (!sq && tarPath[tarAt] !== "") return;
   try { tarmacEl.setPointerCapture(e.pointerId); } catch (_) {}
   if (tile) {
     e.preventDefault();
@@ -2067,7 +2172,7 @@ tarmacEl.addEventListener("pointerdown", (e) => {
     if (e.pointerType !== "mouse") tarPress.lp = setTimeout(() => { if (tarPress && !tarDrag) { tarPress.held = true; buzz(15); flipUnread(tarPress.id); } }, 500);
     return;
   }
-  if (sq && sq.dataset.tar !== here()) { tarPan = { pid: e.pointerId, f: sq.dataset.tar, s: tarV ? e.clientY : e.clientX, d: 0 }; return; }
+  if (sq && sq.dataset.tar !== tarPath[tarAt]) { tarPan = { pid: e.pointerId, f: sq.dataset.tar, s: tarV ? e.clientY : e.clientX, d: 0 }; return; }
   const el = tarSquare(here()), r = el.getBoundingClientRect(), add = tarKeys(e);   // a rubber band may start outside the square
   tarBand = { pid: e.pointerId, el, r, sx: e.clientX - r.left - el.clientLeft, sy: e.clientY - r.top - el.clientTop, add, base: new Set(add ? selected : []) };
 });
@@ -2122,7 +2227,7 @@ function startCarry(){
 }
 function carryHit(px, py, cx, cy){   // the square under the finger, and the little tarmac under the tile
   const d = (r) => Math.max(r.left - px, px - r.right, r.top - py, py - r.bottom, 0);
-  const [el, r] = [...$("rail").children].map((e) => [e, e.getBoundingClientRect()]).sort((a, b) => d(a[1]) - d(b[1]))[0], f = el.dataset.tar, m = APRON_S * DISC * .5;
+  const [el, r] = [...$("rail").children].filter((e) => !e.classList.contains("psq")).map((e) => [e, e.getBoundingClientRect()]).sort((a, b) => d(a[1]) - d(b[1]))[0], f = el.dataset.tar, m = APRON_S * DISC * .5;
   for (const id of parkedOn(f)) {
     if (!isTar(id) || tarDrag.ids.includes(id)) continue;
     const [x, y] = spot(id);
@@ -2143,7 +2248,7 @@ function carry(px, py){
   for (const g of D.gs) { g.x = px + g.ox * k; g.y = py + g.oy * k; g.g.style.left = g.x + "px"; g.g.style.top = g.y + "px"; g.g.style.scale = h.into ? .5 : 1.06; }
   // held over a little tarmac: slide into it · held at the screen's edge: slide to the neighbour there
   const r = tarmacEl.getBoundingClientRect(), p = tarV ? py - r.top : px - r.left, L = tarV ? tarH : tarW;
-  const z = Math.min(tarV ? 38 : 70, (L - APRON_S) / 2 * .32), side = p < z && tarAt > 0 ? -1 : p > L - z && tarAt < tarPath.length - 1 ? 1 : 0, E = $("taredge");
+  const z = Math.min(tarV ? 38 : 70, (L - APRON_S) / 2 * .32), side = p < z && tarAt > 0 ? -1 : p > L - z && tarAt < tarPath.length - 1 && !isPlane(tarPath[tarAt + 1]) ? 1 : 0, E = $("taredge");
   E.className = side && !h.into ? "on " + (tarV ? (side < 0 ? "t" : "b") : side < 0 ? "l" : "r") : "";
   E.style.setProperty("--z", z + "px");
   if (h.into && !D.ids.some((id) => tarChain(h.into).includes(id))) carryHold("in:" + h.into, 650, () => { const at = tarPath.indexOf(h.into); if (at >= 0) tarAt = at; else { tarPath = tarChain(h.into); tarAt = tarPath.length - 1; } });
@@ -2154,7 +2259,7 @@ function endCarry(ok){
   const D = tarDrag, h = D.hit;
   clearTimeout(D.t); tarDrag = null;
   $("ghosts").textContent = ""; $("taredge").className = ""; tarmacEl.classList.remove("carrying");
-  placePut((p) => { p.tar = here(); });
+  placePut((p) => { p.tar = tarPath[tarAt]; });
   if (ok && h && h.into && isTar(h.into)) { if (moveTiles(D.ids, h.into)) tarPop(planeEl(h.into)); }
   else if (ok && h && tarSquare(h.f)) {
     const el = tarSquare(h.f), r = el.getBoundingClientRect(), S = APRON_S;
@@ -2174,12 +2279,12 @@ function tarUp(e, ok){
     if (tarDrag) { endCarry(ok); tarPress = null; return; }
     tarPress = null;
     if (p.held || !ok || !sessions()[p.id]) return;   // ✉ long-press: the dot flipped, don't open
-    if (p.toggle && folderOf(p.id) === here()) {   // ⌘/ctrl/shift-click: add/remove from the selection
+    if (p.toggle && folderOf(p.id) === tarPath[tarAt]) {   // ⌘/ctrl/shift-click: add/remove from the selection
       selected.has(p.id) ? selected.delete(p.id) : selected.add(p.id);
       return renderTarmac();
     }
     selected.clear();
-    if (isTar(p.id)) return tarGo(here() === p.id ? folderOf(p.id) : p.id);
+    if (isTar(p.id) || isPlane(p.id)) return tarGo(tarPath[tarAt] === p.id ? folderOf(p.id) : p.id);
     return openSession(p.id);
   }
   if (tarPan && e.pointerId === tarPan.pid) {
@@ -2200,10 +2305,11 @@ tarmacEl.addEventListener("pointercancel", (e) => tarUp(e, false));
 tarmacEl.addEventListener("click", (e) => {
   const put = e.target.closest("[data-put]");
   if (put) { tarPath = tarPath.slice(0, Math.max(1, tarPath.indexOf(put.dataset.put))); tarAt = Math.min(tarAt, tarPath.length - 1); return renderTarmac(); }
+  if (e.target.closest(".sqfull") && sqOn) return openSession(sqOn);
   if (e.target.closest(".addplane")) newSheet();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || view || document.querySelector(".overlay")) return;
+  if (e.key !== "Escape" || view || document.querySelector(".overlay") || $("dict").classList.contains("on")) return;
   if (selected.size) { selected.clear(); renderTarmac(); } else if (tarAt) tarGo(tarPath[tarAt - 1]);
 });
 $("selclear").addEventListener("click", () => { selected.clear(); renderTarmac(); });
@@ -3304,22 +3410,22 @@ $("pumpbtn").addEventListener("click", () => {
   send({ type: "pump", session: view });
   hint("⛽ pumped — previous pump turn zapped, fresh one taking off");
 });
-$("stopbtn").addEventListener("click", () => { if (view && sess(view).running) send({ type: "interrupt", session: view }); });
+$("stopbtn").addEventListener("click", () => { if (talkTo() && sess(talkTo()).running) send({ type: "interrupt", session: talkTo() }); });
 $("runbtn").addEventListener("click", () => {
-  if (!view) return;
-  const s = sess(view);
+  if (!talkTo()) return;
+  const s = sess(talkTo());
   if (s.running) {   // ⏭ queue: rides as the next turn once this one lands cleanly
     if (mode) stopMode("sending");
     const text = $("box").value.trim();
     if (!text) { hint("⏭ type (or dictate) the message to queue — it goes out when this turn lands · ◼ stops"); return; }
     if (!towerLive()) { hint("⚠ not connected to the tower — your text stays in the box; try again when it says live"); return; }
     if (!(doc[0].towerFeatures || {}).queue) {   // older tower (restart pending): stow it instead
-      sendText({ type: "addbox", session: view, text }, text);
+      sendText({ type: "addbox", session: talkTo(), text }, text);
       $("box").value = ""; autoGrow(); saveDraft();
       hint("stowed as a pending box (this tower can't auto-queue yet) — ⚡ it after landing");
       return;
     }
-    sendText({ type: "queue", session: view, text }, text);
+    sendText({ type: "queue", session: talkTo(), text }, text);
     $("box").value = ""; autoGrow(); saveDraft();
     hint("⏭ queued — it flies as the next turn when this one lands");
     return;
@@ -3327,13 +3433,14 @@ $("runbtn").addEventListener("click", () => {
   if (mode) stopMode("sending");
   const text = $("box").value.trim();
   if (!towerLive()) { hint("⚠ not connected to the tower — " + (text ? "your text stays in the box; " : "") + "try again when it says live"); return; }
+  if (sqOn && !text && !boxesOf(s).some((b) => b.role === "user" && !b.synced)) { box.focus(); return; }   // nothing to send, and the square doesn't show what an empty run would do
   $("box").value = ""; autoGrow(); saveDraft();
   hint(s.dirty ? (isGpt(s.model) ? "edited history: a fresh codex thread from the visible text — cold read this run" : "rebuilding edited history — cold cache this run") : "⚡ cleared for takeoff…");
-  if (text) sendText({ type: "run", session: view, text }, text); else send({ type: "run", session: view });
+  if (text) sendText({ type: "run", session: talkTo(), text }, text); else send({ type: "run", session: talkTo() });
 });
 setInterval(() => {
-  if (!view) return;
-  const s = sess(view);
+  if (!talkTo()) return;
+  const s = sess(talkTo());
   const rb = $("runbtn");
   if (s.running && !rb.classList.contains("queue")) { rb.classList.add("queue"); rb.textContent = "⏭ queue"; }
   if (!s.running && rb.classList.contains("queue")) { rb.classList.remove("queue"); rb.textContent = "⚡ run"; }
@@ -3345,15 +3452,15 @@ setInterval(() => {
 const box = $("box"), interimEl = $("interim");
 const dm = $("dm"), dmFill = $("dm-fill"), dmKnob = $("dm-knob"), dmTxt = $("dm-txt");
 const DEADMAN_SECS = 40, STOP_ZONE = 0.38;
-function autoGrow(){ box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, window.innerHeight * 0.3) + "px"; }
+function autoGrow(){ box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, sqOn ? APRON_S * .36 : window.innerHeight * 0.3) + "px"; }
 // per-plane drafts: whatever sits in the composer is keyed by session id in
 // localStorage, so switching planes or reloading brings each draft back
 const LS_DRAFTS = "airportDrafts_v1";
 function drafts(){ try { return JSON.parse(localStorage.getItem(LS_DRAFTS)) || {}; } catch (_) { return {}; } }
 function saveDraft(){
-  if (!view) return;
+  if (!talkTo()) return;
   const d = drafts();
-  if (box.value) d[view] = box.value; else delete d[view];
+  if (box.value) d[talkTo()] = box.value; else delete d[talkTo()];
   localStorage.setItem(LS_DRAFTS, JSON.stringify(d));
 }
 function loadDraft(id){ box.value = drafts()[id] || ""; autoGrow(); }
@@ -3386,10 +3493,10 @@ function outboxArrived(e){
   return !!s && Object.values(s.messages || {}).some((b) => b && b.role === "user" && String(b.text || "").trim() === e.text && (b.ts || 0) >= e.at - 10 * 60000);
 }
 function restoreText(e){   // back into that plane's composer, ahead of anything typed since
-  const d = drafts(), cur = e.session === view ? box.value : d[e.session] || "";
+  const d = drafts(), cur = e.session === talkTo() ? box.value : d[e.session] || "";
   if (cur.includes(e.text)) return;
   const v = e.text + (cur.trim() ? "\n\n" + cur : "");
-  if (e.session === view) { box.value = v; autoGrow(); saveDraft(); }
+  if (e.session === talkTo()) { box.value = v; autoGrow(); saveDraft(); }
   else { d[e.session] = v; localStorage.setItem(LS_DRAFTS, JSON.stringify(d)); }
 }
 let outboxBootT = Date.now();
@@ -3408,7 +3515,7 @@ function outboxCheck(){
   if (!back.length) { if (keep.length !== o.length) setOutbox(keep); return; }
   back.forEach(restoreText);
   setOutbox(keep);
-  const here = back.some((e) => e.session === view);
+  const here = back.some((e) => e.session === talkTo());
   hint("⚠ " + (back.length > 1 ? back.length + " messages" : "your message") + " didn't reach the tower (connection?) — " + (here ? "it's back in the box" : "it's back in that plane's composer") + ". Send again when it says live.");
   if (towerLive()) { try { ws.close(); } catch (_) {} }   // that socket was lying: reconnect
 }
@@ -3449,7 +3556,7 @@ var PASTE_IMG_RE = /\[image: (\.airport-uploads\/[^\]\s]+)\]/g;
 const MAX_IMG_SIDE = 2000, MAX_UPLOAD = 15 * 1024 * 1024;
 const pasteImgCache = {};   // `${session}:${rel}` -> Promise<dataURL|null>
 function fillPasteImg(img){
-  const rel = img.dataset.pimg, k = view + ":" + rel;
+  const id = talkTo(), rel = img.dataset.pimg, k = id + ":" + rel;
   const p = pasteImgCache[k] || (pasteImgCache[k] = fsRaw("read", rel).then(r =>
     r.ok && r.b64 ? `data:${r.mime};base64,${r.b64}` : (delete pasteImgCache[k], null)));
   p.then(u => { if (u) img.src = u; else img.alt = "⚠ couldn't load " + rel; });
@@ -3480,10 +3587,10 @@ async function shrinkImage(file){
 }
 const EXT_OF = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg" };
 async function uploadFiles(files){
-  if (!view || !files.length) return;
-  const s = sess(view);
+  if (!talkTo() || !files.length) return;
+  const s = sess(talkTo());
   if (s.kind === "note") return;
-  const sid = view;
+  const sid = talkTo();
   for (const f0 of files) {
     const isImg = /^image\//.test(f0.type);
     const f = isImg ? await shrinkImage(f0) : f0;
@@ -3509,7 +3616,7 @@ async function uploadFiles(files){
       if (r.ok && isImg) pasteImgCache[sid + ":" + rel] = Promise.resolve(await blobToDataUrl(f));
     } catch (e) { r = { ok: false, error: e.message }; }
     if (!r.ok) {
-      if (view === sid) { box.value = box.value.replace(ref, "").replace(/  +/g, " "); autoGrow(); saveDraft(); }
+      if (talkTo() === sid) { box.value = box.value.replace(ref, "").replace(/  +/g, " "); autoGrow(); saveDraft(); }
       hint(`📎 upload failed: ${r.error || "?"}`);
       continue;
     }
@@ -3535,7 +3642,7 @@ composer.addEventListener("drop", (e) => {
   e.preventDefault();
   uploadFiles(files);
 });
-$("attach").addEventListener("click", () => { if (view) $("attachfile").click(); });
+$("attach").addEventListener("click", () => { if (talkTo()) $("attachfile").click(); });
 $("attachfile").addEventListener("change", (e) => { const fl = [...e.target.files]; e.target.value = ""; uploadFiles(fl); });
 
 let mode = null, deadline = 0, dmTimer = null;
@@ -3651,7 +3758,7 @@ async function fetchVocab(){
 }
 function vocabList(){
   const extra = S.vocab.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
-  const here = view ? [view] : [];   // the plane you're dictating to comes first
+  const here = talkTo() ? [talkTo()] : [];   // the plane you're dictating to comes first
   return [...new Set([autoVocab.owner, ...here, ...extra, ...autoVocab.words].filter(Boolean))];
 }
 
@@ -4074,7 +4181,7 @@ function stopLive(){
 // ---------- open / close / use / send ----------
 function openDict(){
   $("dict").classList.add("on");
-  $("dk-title").textContent = "🎙 " + (view ? ((sess(view) || {}).title || view) : "dictation");
+  $("dk-title").textContent = "🎙 " + (talkTo() ? sess(talkTo()).title || talkTo() : "dictation");
   render(); fetchVocab(); scrollBottom();
   if (!rec.on) startRec();   // one tap: the view opens already listening
 }
@@ -4264,7 +4371,7 @@ function autoLayout(){
   return autoWide ? "wide" : "narrow";
 }
 document.addEventListener("focusout", () => setTimeout(() => {
-  if (typingNow() || autoWide === (innerWidth > innerHeight)) return;
+  if (typingNow() || !sqOn && autoWide === (innerWidth > innerHeight)) return;
   if (view) render(); else if (doc[0]) renderTarmac();
 }, 400));
 function wideMode(){
@@ -4365,7 +4472,7 @@ function fsRaw(op, rel, extra){
   return new Promise((resolve) => {
     const reqId = Math.random().toString(36).slice(2, 10);
     // not connected (e.g. still loading after a reload): say so now instead of a silent 25 s timeout
-    if (!send(Object.assign({ type: "fs", reqId, session: view, op, rel }, extra || {}))) return resolve({ ok: false, error: "not connected to the tower yet — try again in a moment" });
+    if (!send(Object.assign({ type: "fs", reqId, session: talkTo(), op, rel }, extra || {}))) return resolve({ ok: false, error: "not connected to the tower yet — try again in a moment" });
     fsReqs.set(reqId, resolve);
     setTimeout(() => { if (fsReqs.has(reqId)) { fsReqs.delete(reqId); resolve({ ok: false, error: "timeout" }); } }, 25000);
   });
