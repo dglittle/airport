@@ -221,7 +221,9 @@
   #mem .bar i{ display:block; height:100%; background:var(--hot); border-radius:1.5px; }
   #mem .bar.warn i{ background:var(--run); } #mem .bar.crit i{ background:var(--bad); }
   #mem .cl{ color:var(--accent); }
-  #mem .oh{ display:flex; gap:.4em; align-items:center; } #mem .oh.stale{ opacity:.45; } #mem .oh .hn{ color:var(--dim); }
+  /* one tiny row per machine (box over mac): name · ✻ claudes/allowed · RSS. Two rows fit the bar's height; more machines go in a second stack */
+  #mem .ohs{ display:grid; grid-template-columns:auto auto auto; gap:2px 4px; align-items:center; font-size:9px; line-height:1; }
+  #mem .ohs .hn{ color:var(--dim); text-align:right; } #mem .ohs small{ font-size:inherit; color:var(--muted); } #mem .ohs .stale{ opacity:.45; }
   #mem.stale{ opacity:.45; }
   /* mem over swap, stacked like the usage dials */
   #mem .mgrid{ display:grid; grid-template-columns:auto auto auto; gap:2px 4px; align-items:center; }
@@ -674,6 +676,7 @@
     #gauge button{ padding:0 3px; }
     #mem .bar{ width:26px; }
     #mem .rss{ display:none; }
+    #mem .ohs{ grid-template-columns:auto auto; }
     header.cockpit #dash{ flex:1 1 100%; justify-content:space-between; }
     header.cockpit #pv, #badges .cwd{ display:none; }
     header.cockpit #stat-txt{ max-width:76px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -1427,6 +1430,7 @@ const fmtB = (b) => b >= 1024 ** 3 ? (b / 1024 ** 3).toFixed(1) + "G" : Math.rou
 let memLast = null;
 // the other machines' ✻ counts, as their ground crews report them (the tower's own is in memLast); an offline one is left out
 const hostProcs = {};
+const hostCap = (h) => { const i = hosts()[h] || {}; return Math.max(1, Number(i.turnCap) || Number(i.maxTurns) || 2); };   // same rule as the tower's
 const otherHosts = () => Object.keys(hostProcs).filter((h) => hostUp(h) && !(memLast && h === memLast.host)).sort();
 function renderMem(d){
   if (d) memLast = d; d = memLast;
@@ -1441,12 +1445,13 @@ function renderMem(d){
   if ($("gaugetip").classList.contains("on") && tipFor === "mem") fillMemTip();   // live refresh while open
   el.title = "";   // the hover/tap card (fillMemTip) has the details now
   const stale = Date.now() - (d.at || 0) > 45_000, msev = pct >= 90 ? "crit" : pct >= 80 || spct >= 50 ? "warn" : "";
+  // the machines, stacked two high: box over mac, each "✻ claudes running / turns that machine allows"
+  const row = (h, p, at) => { const st = Date.now() - at > 45_000 ? " stale" : "";
+    return `<span class="hn${st}">${esc(h)}</span><span class="cl${st}">✻${p.claude.n}<small>/${hostCap(h)}</small>${p.codex.n ? ` ☀${p.codex.n}` : ""}</span><span class="rss${st}">${fmtB(p.claude.rss + p.codex.rss)}</span>`; };
+  const rows = [row(d.host || "box", { claude: cl, codex: cx }, d.at || 0), ...otherHosts().map((h) => row(h, hostProcs[h].procs, hostProcs[h].at))], stacks = [];
+  while (rows.length) stacks.push(rows.splice(0, 2));
   ckSetHTML(el, `<span class="ram${stale ? " stale" : ""}">${ckRam(pct, spct, stale)}</span>` + (msev ? `<span class="cknum ${msev}">${pct}%</span>` : "") +
-    `<span class="cl">✻${cl.n}</span><span class="rss">${fmtB(cl.rss)}</span>` +
-    (cx.n ? `<span class="cl">☀${cx.n}</span><span class="rss">${fmtB(cx.rss)}</span>` : "") +
-    otherHosts().map((h) => { const o = hostProcs[h], p = o.procs;
-      return `<span class="oh${Date.now() - o.at > 45_000 ? " stale" : ""}"><span class="hn">${esc(h)}</span><span class="cl">✻${p.claude.n}</span><span class="rss">${fmtB(p.claude.rss)}</span>` +
-        (p.codex.n ? `<span class="cl">☀${p.codex.n}</span><span class="rss">${fmtB(p.codex.rss)}</span>` : "") + `</span>`; }).join(""));
+    stacks.map((hs) => `<span class="ohs">${hs.join("")}</span>`).join(""));
 }
 setInterval(() => renderMem(), 15000); // greys out if the tower stops pushing
 
@@ -1534,9 +1539,9 @@ function fillMemTip(){
     d.swapTotal ? `<div class="winrow"><span class="w">swap</span><span class="${cls(spct)}">${tipBar(spct / 100)}</span> <span class="pct ${cls(spct)}">${spct}%</span> <span class="rst">${fmtB(sw)} of ${fmtB(d.swapTotal)}</span></div>` : "",
     (d.top || []).length ? `<hr><div class="acctrow">biggest processes</div>` + d.top.map((p) =>
       `<div class="winrow"><span class="pct ${cls(p.rss / d.total * 400)}">${fmtB(p.rss)}</span> <span title="pid ${p.pid}${p.cwd ? " · " + esc(p.cwd) : ""}">${esc(label(p))}</span></div>`).join("") : "",
-    `<hr><div class="meta">${esc(d.host || "box")}: ✻ claude ${cl.n} · ${fmtB(cl.rss)} · ✈ flying ${flyingOn(d.host)} · load ${(d.load || []).map((x) => x.toFixed(1)).join(" ")} on ${d.cpus} cpu</div>`,
+    `<hr><div class="meta">${esc(d.host || "box")}: ✻ claude ${cl.n} · ${fmtB(cl.rss)} · ✈ flying ${flyingOn(d.host)} of ${hostCap(d.host)} allowed · load ${(d.load || []).map((x) => x.toFixed(1)).join(" ")} on ${d.cpus} cpu</div>`,
     ...otherHosts().map((h) => { const p = hostProcs[h].procs;
-      return `<div class="meta">${esc(h)}: ✻ claude ${p.claude.n} · ${fmtB(p.claude.rss)}${p.codex.n ? ` · ☀ codex ${p.codex.n} · ${fmtB(p.codex.rss)}` : ""} · ✈ flying ${flyingOn(h)}</div>`; }),
+      return `<div class="meta">${esc(h)}: ✻ claude ${p.claude.n} · ${fmtB(p.claude.rss)}${p.codex.n ? ` · ☀ codex ${p.codex.n} · ${fmtB(p.codex.rss)}` : ""} · ✈ flying ${flyingOn(h)} of ${hostCap(h)} allowed</div>`; }),
   ].join("");
   const r = $("mem").getBoundingClientRect();
   tip.style.top = (r.bottom + 6) + "px";
