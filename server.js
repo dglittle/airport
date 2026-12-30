@@ -986,6 +986,14 @@ function pushMem(only) {
   const to = only ? [only] : browsers();
   if (!to.length) return;
   memSample((d) => { const s = JSON.stringify(d); for (const c of to) { try { c.send(s); } catch (_) {} } });
+  // the other machines' claude counts: ask their ground crews; each answer goes to the browsers as {type:"procs", host}
+  for (const c of clients) if (c._role === "host" && c._host !== TOWER_HOST && c.readyState === 1) { try { c.send('{"type":"procs"}'); } catch (_) {} }
+}
+const TOWER_HOST = process.env.AIRPORT_HOST_NAME || os.hostname().split(".")[0];
+function relayProcs(host, procs) {
+  const one = (p) => ({ n: Math.max(0, Number(p && p.n) || 0), rss: Math.max(0, Number(p && p.rss) || 0) }), p = procs || {};
+  const s = JSON.stringify({ type: "procs", at: Date.now(), host, procs: { claude: one(p.claude), codex: one(p.codex) } });
+  for (const c of browsers()) { try { c.send(s); } catch (_) {} }
 }
 setInterval(() => pushMem(), 10_000).unref();
 
@@ -1537,6 +1545,7 @@ wss.on("connection", (ws, req) => {
       });
       return;
     }
+    if (m.type === "procs" && ws._role === "host") { relayProcs(ws._host, m.procs); return; }
     if (m.type === "codex" && ws._role === "host") { takeCodexUsage(m.data, ws._host); return; }
     if (m.type === "run-done" && ws._role === "host" && typeof m.session === "string") {
       const s = sess(m.session);

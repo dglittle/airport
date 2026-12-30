@@ -1089,6 +1089,27 @@ function reportCodex() {
 }
 setInterval(reportCodex, 60_000).unref();
 
+// ---------- ✻ claude processes on this machine ----------
+// The tower asks ({type:"procs"}) while a browser is watching; the answer goes on the header next to the box's own
+// count. Every claude (and codex) process counts, airport turn or not. Matched on the program itself, never on the
+// whole command line: a prompt that mentions claude is not a claude, and neither is the Claude desktop app.
+function countProcs(out) {
+  const procs = { claude: { n: 0, rss: 0 }, codex: { n: 0, rss: 0 } };
+  for (const l of String(out || "").split("\n")) {
+    const m = l.trim().match(/^(\d+)\s+(.*)$/); if (!m) continue;
+    const [a0, a1] = m[2].split(/\s+/), base = (p) => String(p || "").split("/").pop();
+    const name = base(a0) === "node" ? (/claude-code\/cli\.m?js$/.test(a1 || "") ? "claude" : base(a1)) : base(a0);
+    if (procs[name] && Object.hasOwn(procs, name)) { procs[name].n++; procs[name].rss += +m[1] * 1024; }
+  }
+  return procs;
+}
+function reportProcs() {
+  execFile("ps", ["-axo", "rss=,args="], { timeout: 5000, maxBuffer: 10e6 }, (err, out) => {
+    if (err || !towerWs || towerWs.readyState !== 1) return;
+    try { towerWs.send(JSON.stringify({ type: "procs", procs: countProcs(out) })); } catch (_) {}
+  });
+}
+
 function connect() {
   if (connecting) return;
   if (towerWs && towerWs.readyState === 1) return; // already up — a second dial makes the
@@ -1124,6 +1145,7 @@ function connect() {
     if (m.type === "interrupt" && m.session) { interrupt(m.session); return; }
     if (m.type === "fs" && m.reqId) { fsOp(m); return; }
     if (m.type === "ctxtrim" && m.reqId) { ctxTrimOp(m); return; }
+    if (m.type === "procs") { reportProcs(); return; }
     if (m.type === "term" && m.termId) {
       if (m.action === "open") termOpen(m);
       else if (m.action === "in") { const c = terms.get(m.termId); if (c) { try { c.stdin.write(String(m.data || "")); } catch (_) {} } }

@@ -406,6 +406,8 @@ and never written to disk on the tower. Needs `OPENAI_API_KEY`.
   (the newest wins), and a 🪐 gpt plane that hits the limit turns the ring red.
 - **Box meter:** the tower machine's RAM, swap, and every ✻ claude process
   on it with its RSS (airport's turns and anything else), pushed every 10 s.
+  Each other machine's ✻ count sits beside it (`mac ✻5`), counted by its
+  ground crew whenever the tower asks; an offline machine is left out.
   Hover or tap it for a card that also names the **biggest processes**, by
   folder and script (a plane's own name when the folder is a plane's cwd), so
   "mem 92%" comes with "… · server.js 1.8G".

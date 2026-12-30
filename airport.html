@@ -221,6 +221,7 @@
   #mem .bar i{ display:block; height:100%; background:var(--hot); border-radius:1.5px; }
   #mem .bar.warn i{ background:var(--run); } #mem .bar.crit i{ background:var(--bad); }
   #mem .cl{ color:var(--accent); }
+  #mem .oh{ display:flex; gap:.4em; align-items:center; } #mem .oh.stale{ opacity:.45; } #mem .oh .hn{ color:var(--dim); }
   #mem.stale{ opacity:.45; }
   /* mem over swap, stacked like the usage dials */
   #mem .mgrid{ display:grid; grid-template-columns:auto auto auto; gap:2px 4px; align-items:center; }
@@ -1105,6 +1106,7 @@ function connect(){
       return;
     }
     if (m.type === "mem") { renderMem(m); return; }
+    if (m.type === "procs") { hostProcs[m.host] = m; renderMem(); return; }
     if (m.type === "delta") {
       shelf_merge(doc, m.delta);
       if (loaded) for (const id of loaded) if (!sessions()[id]) loaded.delete(id);   // deleted: if it comes back, it's a new plane
@@ -1423,6 +1425,9 @@ function probeNow(){   // ↻ in the usage card: probe both tokens now (one 1-to
 // ---------- box meter: RAM · swap · ✻ claude processes ----------
 const fmtB = (b) => b >= 1024 ** 3 ? (b / 1024 ** 3).toFixed(1) + "G" : Math.round(b / 1024 ** 2) + "M";
 let memLast = null;
+// the other machines' ✻ counts, as their ground crews report them (the tower's own is in memLast); an offline one is left out
+const hostProcs = {};
+const otherHosts = () => Object.keys(hostProcs).filter((h) => hostUp(h) && !(memLast && h === memLast.host)).sort();
 function renderMem(d){
   if (d) memLast = d; d = memLast;
   const el = $("mem");
@@ -1438,7 +1443,10 @@ function renderMem(d){
   const stale = Date.now() - (d.at || 0) > 45_000, msev = pct >= 90 ? "crit" : pct >= 80 || spct >= 50 ? "warn" : "";
   ckSetHTML(el, `<span class="ram${stale ? " stale" : ""}">${ckRam(pct, spct, stale)}</span>` + (msev ? `<span class="cknum ${msev}">${pct}%</span>` : "") +
     `<span class="cl">✻${cl.n}</span><span class="rss">${fmtB(cl.rss)}</span>` +
-    (cx.n ? `<span class="cl">☀${cx.n}</span><span class="rss">${fmtB(cx.rss)}</span>` : ""));
+    (cx.n ? `<span class="cl">☀${cx.n}</span><span class="rss">${fmtB(cx.rss)}</span>` : "") +
+    otherHosts().map((h) => { const o = hostProcs[h], p = o.procs;
+      return `<span class="oh${Date.now() - o.at > 45_000 ? " stale" : ""}"><span class="hn">${esc(h)}</span><span class="cl">✻${p.claude.n}</span><span class="rss">${fmtB(p.claude.rss)}</span>` +
+        (p.codex.n ? `<span class="cl">☀${p.codex.n}</span><span class="rss">${fmtB(p.codex.rss)}</span>` : "") + `</span>`; }).join(""));
 }
 setInterval(() => renderMem(), 15000); // greys out if the tower stops pushing
 
@@ -1514,7 +1522,7 @@ function fillMemTip(){
   const sw = d.swapTotal ? d.swapTotal - d.swapFree : 0, spct = d.swapTotal ? Math.round(sw / d.swapTotal * 100) : 0;
   const cls = (x) => x >= 90 ? "bad" : x >= 75 ? "warn" : "ok";
   const pr = d.procs || {}, cl = pr.claude || { n: 0, rss: 0 };
-  const flying = Object.values(sessions()).filter((s) => s && s.running).length;
+  const flyingOn = (h) => Object.values(sessions()).filter((s) => s && s.running && s.host === h).length;
   const label = (p) => {
     const pl = p.cwd && Object.entries(sessions()).find(([, s]) => s && !s.kind && s.cwd && p.cwd.endsWith(String(s.cwd).replace(/^~/, "").replace(/\/+$/, "")));
     const where = pl ? (pl[1].emoji ? pl[1].emoji + " " : "") + pl[0] : p.cwd ? p.cwd.split("/").pop() || "/" : "?";
@@ -1526,7 +1534,9 @@ function fillMemTip(){
     d.swapTotal ? `<div class="winrow"><span class="w">swap</span><span class="${cls(spct)}">${tipBar(spct / 100)}</span> <span class="pct ${cls(spct)}">${spct}%</span> <span class="rst">${fmtB(sw)} of ${fmtB(d.swapTotal)}</span></div>` : "",
     (d.top || []).length ? `<hr><div class="acctrow">biggest processes</div>` + d.top.map((p) =>
       `<div class="winrow"><span class="pct ${cls(p.rss / d.total * 400)}">${fmtB(p.rss)}</span> <span title="pid ${p.pid}${p.cwd ? " · " + esc(p.cwd) : ""}">${esc(label(p))}</span></div>`).join("") : "",
-    `<hr><div class="meta">✻ claude ${cl.n} · ${fmtB(cl.rss)} · ✈ flying ${flying} · load ${(d.load || []).map((x) => x.toFixed(1)).join(" ")} on ${d.cpus} cpu</div>`,
+    `<hr><div class="meta">${esc(d.host || "box")}: ✻ claude ${cl.n} · ${fmtB(cl.rss)} · ✈ flying ${flyingOn(d.host)} · load ${(d.load || []).map((x) => x.toFixed(1)).join(" ")} on ${d.cpus} cpu</div>`,
+    ...otherHosts().map((h) => { const p = hostProcs[h].procs;
+      return `<div class="meta">${esc(h)}: ✻ claude ${p.claude.n} · ${fmtB(p.claude.rss)}${p.codex.n ? ` · ☀ codex ${p.codex.n} · ${fmtB(p.codex.rss)}` : ""} · ✈ flying ${flyingOn(h)}</div>`; }),
   ].join("");
   const r = $("mem").getBoundingClientRect();
   tip.style.top = (r.bottom + 6) + "px";
