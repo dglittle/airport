@@ -93,8 +93,9 @@ a turn failed and you haven't looked, ⏭ queued.
   the plane's square has two things: its latest response (the type shrinks a
   little so all of it shows, and on a tall screen the square stretches down for
   a long one; one that's still too long starts at its top and scrolls)
-  and the box to type or 🎙 dictate in. While it's flying there's one more line:
-  how long, and what you sent. ⚡ becomes ⏭ (queue) and ◼ stops it. Tap the
+  and the box to type or 🎙 dictate in. On top, small and dim, is the last thing
+  you said (two lines; tap for all of it). While it's flying one more line says
+  for how long. ⚡ becomes ⏭ (queue) and ◼ stops it. Tap the
   tarmac, ‹ or Esc to go back, or another plane on it to swap. **⤢ full page**
   on its corner is everything else (every box, files, terminal, flight plan);
   ‹ there comes back to the square. Notes, embers and brand-new planes open

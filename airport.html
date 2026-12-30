@@ -260,6 +260,9 @@
   .apron.psq{ display:flex; flex-direction:column; background:var(--panel); border-style:solid; border-color:#3a5384; touch-action:auto; }
   .psq.off > *:not(.legend){ pointer-events:none; }
   .psq .sqr{ flex:1 1 0; min-height:0; overflow-y:auto; overflow-x:hidden; touch-action:pan-y; overscroll-behavior:contain; padding:18px 14px 8px; }
+  .psq .sqme{ flex:0 0 auto; margin:15px 14px 0; font-size:11px; line-height:1.35; color:var(--muted); opacity:.85; overflow-wrap:anywhere; cursor:pointer; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+  .psq.big .sqme{ font-size:12.5px; } .psq .sqme:empty{ display:none; } .psq .sqme:not(:empty) + .sqr{ padding-top:8px; }
+  .psq .sqme.open{ display:block; white-space:pre-wrap; max-height:45%; overflow-y:auto; touch-action:pan-y; overscroll-behavior:contain; opacity:1; }
   .psq .sqr.old{ opacity:.5; }   /* you've written since: this one is the answer before that */
   .psq .sqr.more{ -webkit-mask-image:linear-gradient(#000 calc(100% - 34px),transparent); mask-image:linear-gradient(#000 calc(100% - 34px),transparent); }
   .psq .sqr:has(.htmlframe){ padding:14px 8px 6px; } .psq .htmlframe{ height:100%; margin:0; display:block; } .psq .sqr .text:has(.htmlframe){ height:100%; }
@@ -1800,10 +1803,16 @@ function renderSquare(el, id, kb){   // kb: typing on a phone
   const h = !b ? `<div class="text none">${planeLoaded(id) ? "Nothing from it yet" : "loading…"}</div>`
     : `<div class="text${fmt === "md" ? " md" : ""}${b.err ? " err" : ""}">${fmt === "html" ? `<iframe class="htmlframe" sandbox="allow-scripts"></iframe>` : fmt === "md" ? mdHtml(b.text) : esc(b.text)}</div>`
       + (imgs.length ? `<div class="pastethumbs">${imgs.map((u) => `<img data-pimg="${esc(u)}" alt="${esc(u)}" onclick="this.classList.toggle('big')">`).join("")}</div>` : "");
-  // one line, only while something's going on: what it's doing, and what you sent since that response
-  const mine = bs.filter((x) => x.role === "user" && !x.brief && (!b || x.key > b.key)), said = mine[mine.length - 1], q = queuedIn(s);
+  // a reminder on top: the last thing you said (not a timer or a pump), two small lines of it; a tap shows the rest
+  const mine = bs.filter((x) => x.role === "user" && !x.brief && String(x.text || "").trim()), last = mine[mine.length - 1], wake = String(s.wakeText || "").trim() || "⏰ wake";
+  const me = mine.filter((x) => !x.pump && x.text.trim() !== wake).pop() || last, me$ = el.querySelector(".sqme"), mk = me ? id + ":" + me.key : "";
+  if (me$._key !== mk) { me$._key = mk; me$.classList.remove("open"); me$.scrollTop = 0; }
+  const mt = !me ? "" : me.text.trim().replace(PASTE_IMG_RE, "🖼"), mh = me$.classList.contains("open") ? mt : mt.replace(/\s+/g, " ").slice(0, 600);
+  if (me$._txt !== mh) me$.textContent = me$._txt = mh;
+  // one line, only while something's going on
+  const said = !!last && (!b || last.key > b.key), q = queuedIn(s);   // said: written to since that response
   const st = [s.running ? `<b>✈ ${fmtFly(Date.now() - (s.startedAt || Date.now()))}</b>` : s.lastError ? /^(interrupted|stopped)/.test(s.lastError) ? "<b>◼ stopped</b>" : `<b class="e">✗ ${esc(String(s.lastError).slice(0, 160))}</b>` : "",
-    q ? `⏭ ${q} queued` : "", said ? "you: " + esc(said.text.trim().replace(/\s+/g, " ").slice(0, 160)) : ""].filter(Boolean).join(" · ");
+    q ? `⏭ ${q} queued` : ""].filter(Boolean).join(" · ");
   const se = el.querySelector(".sqst");
   if (se._html !== st) { se._html = st; se.innerHTML = st; }
   const sig = fmt === "html" ? "html" + b.text : h;
@@ -1817,7 +1826,7 @@ function renderSquare(el, id, kb){   // kb: typing on a phone
   r.classList.toggle("old", !!(b && said));
   // the type shrinks so the whole response shows. If that's not enough, the square grows down into the empty space a tall
   // screen has under it; a response too long even for that gets a normal size and scrolls, from its top.
-  const fit = [key, sig.length, !!st, APRON_S, kb ? "" : tarH].join();
+  const fit = [key, sig.length, mk, !!st, APRON_S, kb ? "" : tarH].join();
   if (r._fit !== fit && !(r._len === key + sig.length && (kb || typingNow() && box.value))) {   // not under you while you type
     const t = r.firstElementChild, big = APRON_S > 560, low = big ? 13.5 : 12;
     const tryAll = () => { for (let px = big ? 18 : 16; px >= low; px -= .5) { t.style.fontSize = px + "px"; if (r.scrollHeight <= r.clientHeight + 1) return true; } };
@@ -1877,9 +1886,9 @@ function renderTarmac(){
     if (!el) {
       el = document.createElement("div");
       el.className = "apron" + (sq ? " psq" : ""); el.dataset.tar = f;
-      el.innerHTML = sq ? `<div class="sqr"></div><div class="sqst"></div><button class="sqfull" title="the full page: every box, files, terminal, flight plan">⤢ full page</button><div class="legend"></div>` : `<div class="tiles"></div><div class="selbox"></div><div class="nobody"></div><button class="addplane" aria-label="new">＋</button><div class="legend"></div>`;
+      el.innerHTML = sq ? `<div class="sqme" title="the last thing you said; tap for all of it"></div><div class="sqr"></div><div class="sqst"></div><button class="sqfull" title="the full page: every box, files, terminal, flight plan">⤢ full page</button><div class="legend"></div>` : `<div class="tiles"></div><div class="selbox"></div><div class="nobody"></div><button class="addplane" aria-label="new">＋</button><div class="legend"></div>`;
       rail.appendChild(el);
-      if (sq) el.firstElementChild.addEventListener("scroll", (e) => sqMore(e.target), { passive: true });
+      if (sq) el.querySelector(".sqr").addEventListener("scroll", (e) => sqMore(e.target), { passive: true });
       if (had) { el.style.setProperty(tarV ? "--iy" : "--ix", "70px"); el.classList.add("in"); setTimeout(() => el.classList.remove("in"), 320); }
     }
     el.classList.toggle("sub", !!f && !sq);
@@ -2306,6 +2315,8 @@ tarmacEl.addEventListener("click", (e) => {
   const put = e.target.closest("[data-put]");
   if (put) { tarPath = tarPath.slice(0, Math.max(1, tarPath.indexOf(put.dataset.put))); tarAt = Math.min(tarAt, tarPath.length - 1); return renderTarmac(); }
   if (e.target.closest(".sqfull") && sqOn) return openSession(sqOn);
+  const me = e.target.closest(".sqme");
+  if (me && sqOn && !String(getSelection())) { me.classList.toggle("open"); me.scrollTop = 0; return renderTarmac(); }
   if (e.target.closest(".addplane")) newSheet();
 });
 document.addEventListener("keydown", (e) => {
