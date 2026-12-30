@@ -262,6 +262,7 @@
   .plane.tar .m{ position:absolute; box-sizing:border-box; width:calc(var(--m,20)*1cqw); height:calc(var(--m,20)*1cqw); transform:translate(-50%,-50%); display:grid; place-items:center; overflow:hidden;
     border:max(1.5px,1.8cqw) solid var(--c); border-radius:24%; background:var(--panel); font-size:calc(var(--m,20)*.55cqw); line-height:1; font-style:normal; pointer-events:none; }
   .plane.tar .m img, #strip .sib img, #ghosts .emoji img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:18%; }
+  .plane.tar .m img ~ .g, #strip .sib img ~ .g, #ghosts .emoji img ~ .g{ display:none; }   /* the emoji is only for when there's no picture (a dimmed one would paint over it) */
   .plane.tar .m:not(.ready) > *, #strip .sib:not(.ready) > *:not(i){ filter:brightness(var(--notready)); }
   .plane.tar .m.sq{ border-style:dashed; border-color:#6d8cc4; background:#1a2b4d; } .plane.tar .m.sq.ready{ border-color:var(--ink); }
   .st-run{ --c:var(--run); } .st-unread{ --c:var(--ink); } .st-err{ --c:var(--bad); } .st-wait{ --c:var(--muted); } .st-hot{ --c:rgba(79,227,168,.45); } .st-idle{ --c:#4a608a; }
