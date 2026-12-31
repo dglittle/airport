@@ -103,10 +103,10 @@ a turn failed and you haven't looked, ⏭ queued.
   little so all of it shows, and on a tall screen the square stretches down for
   a long one; one that's still too long starts at its top and scrolls)
   and the box to type or 🎙 dictate in. On top, small and dim, is the last thing
-  you said (two lines; tap for all of it). Above the box is the same
-  status as on top of its full page (model, account, context size, cache heat,
-  lamps; tap for the card), and at the end of that line how long it's been
-  flying. ⚡ becomes ⏭ (queue) and ◼ stops it. Tap the
+  you said (two lines; tap for all of it). While it's flying one more line says
+  for how long. The header shows its status, the same as on
+  its full page (model, account, context size, cache heat, lamps; tap for the
+  card). ⚡ becomes ⏭ (queue) and ◼ stops it. Tap the
   tarmac, ‹ or Esc to go back, or another plane on it to swap. **⤢ full page**
   on its corner is everything else (every box, files, terminal, flight plan);
   ‹ there comes back to the square. Notes, embers and brand-new planes open

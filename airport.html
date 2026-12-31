@@ -29,6 +29,7 @@
   }
   header{
     flex:0 0 auto; padding:5px 8px; display:flex; gap:6px; align-items:center;
+    box-sizing:border-box; min-height:40px;   /* as tall as with a plane's status in it, so opening a square moves nothing (phones: 62, below) */
     border-bottom:1px solid var(--rule); -webkit-user-select:none; user-select:none;
   }
   /* title never truncates: it takes its natural width and WRAPS if it must;
@@ -287,12 +288,7 @@
   .psq .text{ line-height:1.42; white-space:pre-wrap; overflow-wrap:anywhere; } .psq .text.md{ white-space:normal; } .psq .text.err{ color:var(--bad); }
   .psq .text.md pre{ font-size:.86em; } .psq .text.md table{ font-size:.9em; } .psq .text.md pre, .psq .text.md table{ touch-action:pan-x pan-y; }
   .psq .text.none{ color:var(--dim); text-align:center; padding-top:18%; }
-  /* its status, as on top of its full page: model, account, context, cache heat, lamps; at the right end what's going on */
-  .psq .sqbar{ flex:0 0 auto; display:flex; align-items:center; gap:4px 10px; padding:3px 14px 2px; }
-  .psq .sqck{ flex:0 0 auto; display:flex; align-items:center; gap:7px; cursor:pointer; } .psq:not(.big) .sqck .cwd{ display:none; }
-  .psq .sqck .cwd > span{ max-width:22ch; overflow:hidden; text-overflow:ellipsis; } .psq .sqck .cknum{ font-size:12px; }
-  .psq .sqbar.wide{ flex-wrap:wrap; } .psq .sqbar.wide .sqst{ flex:1 1 100%; order:-1; text-align:left; }   /* what went wrong gets its own line */
-  .psq .sqst{ flex:1 1 0; min-width:0; text-align:right; font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .psq .sqst{ flex:0 0 auto; padding:2px 14px 3px; font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .psq .sqst:empty{ display:none; } .psq .sqst b{ color:var(--run); font-weight:600; } .psq .sqst b.e{ color:var(--bad); }
   .psq .sqfull{ position:absolute; z-index:6; top:0; right:calc(var(--S)*.05); transform:translateY(-54%); height:22px; padding:0 9px; border:0; border-radius:11px; background:#22365c; color:var(--ink);
     font:700 12px -apple-system,system-ui,sans-serif; cursor:pointer; -webkit-tap-highlight-color:transparent; }
@@ -409,20 +405,20 @@
      live in the plane card (tap the instruments). Colour is never the only signal: lamps carry letters,
      warnings add ▲ / ■, stale data is dashed. ---------- */
   svg.ck{ display:block; overflow:visible; flex:0 0 auto; }
-  #badges, #cockpit, .ckbadges, .ckpit{ display:none; align-items:center; flex:0 0 auto; cursor:pointer; }
-  header.cockpit #badges, header.cockpit #cockpit, .ckbadges, .ckpit{ display:flex; }
+  #badges, #cockpit{ display:none; align-items:center; flex:0 0 auto; cursor:pointer; }
+  header.cockpit #badges, header.cockpit #cockpit{ display:flex; }
   header.cockpit .sub{ display:none; }
-  #badges, .ckbadges{ gap:3px; }
-  #badges .cwd, .ckbadges .cwd{ display:flex; align-items:center; gap:3px; margin-left:3px; font:10px ui-monospace,Menlo,monospace; color:var(--muted); white-space:nowrap; }
-  #cockpit, .ckpit{ gap:6px; }
-  #cockpit .ctx, .ckpit .ctx{ display:flex; align-items:center; gap:2px; }
+  #badges{ gap:3px; }
+  #badges .cwd{ display:flex; align-items:center; gap:3px; margin-left:3px; font:10px ui-monospace,Menlo,monospace; color:var(--muted); white-space:nowrap; }
+  #cockpit{ gap:6px; position:relative; z-index:1; }   /* above ‹'s wide tap area, which on a phone reaches over the gauge */
+  #cockpit .ctx{ display:flex; align-items:center; gap:2px; }
   .cknum{ font:600 10px ui-monospace,Menlo,monospace; color:var(--muted); white-space:nowrap; }
   .cknum.warn{ color:var(--run); } .cknum.crit{ color:var(--bad); }
-  .ann{ display:grid; grid-template-columns:repeat(4,15px); grid-template-rows:11px 11px; gap:1px; padding:2px; border:1px solid var(--rule); border-radius:5px; background:#0a101c; }
-  .ann span{ display:flex; align-items:center; justify-content:center; border-radius:2px; font:700 7.5px/1 ui-monospace,Menlo,monospace; color:#2d3d5c; background:#0f1828; }
-  .ann span.on{ color:#6a80a5; }
-  .ann span.lit{ background:#3a2a0a; color:var(--run); box-shadow:0 0 5px rgba(255,196,107,.35); }
-  .ann span.red{ background:#3d1410; color:#ff8a7e; box-shadow:0 0 5px rgba(255,107,94,.4); }
+  #cockpit .ann{ display:grid; grid-template-columns:repeat(4,15px); grid-template-rows:11px 11px; gap:1px; padding:2px; border:1px solid var(--rule); border-radius:5px; background:#0a101c; }
+  #cockpit .ann span{ display:flex; align-items:center; justify-content:center; border-radius:2px; font:700 7.5px/1 ui-monospace,Menlo,monospace; color:#2d3d5c; background:#0f1828; }
+  #cockpit .ann span.on{ color:#6a80a5; }
+  #cockpit .ann span.lit{ background:#3a2a0a; color:var(--run); box-shadow:0 0 5px rgba(255,196,107,.35); }
+  #cockpit .ann span.red{ background:#3d1410; color:#ff8a7e; box-shadow:0 0 5px rgba(255,107,94,.4); }
   #gauge .ring.stale, #mem .ram.stale{ opacity:.55; }
   #gauge .ring, #mem .ram{ display:flex; }
   header.cockpit #gauge, header.cockpit #mem{ padding-left:6px; border-left:1px solid var(--rule); }
@@ -787,7 +783,7 @@
   header.tworow .sub{ order:10; flex:1 1 0; min-width:0; }
   header.tworow #dash{ order:11; flex:0 0 auto; margin-left:0; }
   @media (max-width:600px){
-    header{ flex-wrap:wrap; row-gap:1px; column-gap:5px; padding:3px 6px 2px; }
+    header{ flex-wrap:wrap; row-gap:1px; column-gap:5px; padding:3px 6px 2px; min-height:62px; }
     header button{ padding:1px 6px; font-size:12px; border-radius:6px; }
     header b{ font-size:13px; }
     header .stat{ margin-left:auto; }
@@ -1452,12 +1448,12 @@ function ckProbeTrouble(){
   const u = (doc[0] && doc[0].usage) || {};
   return Object.values(u).some((a) => a && (a.err || !a.at || Date.now() - a.at > 25 * 60_000));
 }
-function ckParts(s){   // a plane's instruments, for its header and its square
+function renderCockpit(s){
   const model = s.model || "claude-fable-5", tok = s.lastToken || s.token, max = ckCtxMax(model), cs = ckSev((s.totalTokens || 0) / max * 100);
   const off = !hostUp(s.host), ind = Number(s.indent) || 0, cwd = String(s.cwd || "?");
-  const badges = ckModel(model) + (tok ? ckCoin(tok, !!s.token) : "") +
-    `<span class="cwd">${ckFolder()}<span>${esc(cwd.split("/").filter(Boolean).pop() || cwd)}</span></span>`;
-  const title = `${modelLabel(model)}${tok ? ` · token t${tok} (${s.token ? "pinned" : "auto"})` : ""} · ${cwd}`;
+  ckSetHTML($("badges"), ckModel(model) + (tok ? ckCoin(tok, !!s.token) : "") +
+    `<span class="cwd">${ckFolder()}${esc(cwd.split("/").filter(Boolean).pop() || cwd)}</span>`);
+  $("badges").title = `${modelLabel(model)}${tok ? ` · token t${tok} (${s.token ? "pinned" : "auto"})` : ""} · ${cwd}`;
   const lamp = (txt, cls, title) => `<span class="${cls}" title="${esc(title)}">${txt}</span>`;
   const ann = lamp("H", off ? "red" : "", `airfield ${s.host || "?"} ${off ? "OFFLINE" : "online"}`) +
     lamp("ED", s.dirty ? "lit" : "", s.dirty ? "history edited: the next turn rebuilds it" : "history not edited") +
@@ -1467,20 +1463,14 @@ function ckParts(s){   // a plane's instruments, for its header and its square
     lamp("MM", s.useMemory === false ? "lit" : "", "memory " + (s.useMemory === false ? "OFF" : "on")) +
     lamp("SK", s.useSkills === false ? "lit" : "", "skills " + (s.useSkills === false ? "OFF" : "on")) +
     lamp("PR", ckProbeTrouble() ? "lit" : "", ckProbeTrouble() ? "usage probes stale or failing" : "usage probes fresh");
-  const cockpit = `<span class="ctx" title="context ${fmtTok(s.totalTokens)} of ${fmtTok(max)}">${ckCtx(s.totalTokens, max)}<span class="cknum ${cs}">${s.ctxEst ? "~" : ""}${fmtTok(s.totalTokens)}</span></span>` +
-    `<span style="display:flex" title="${esc(ckHeatTxt(s))}">${ckHeat(s)}</span><span class="ann">${ann}</span>`;
-  return { badges, title, cockpit };
-}
-function renderCockpit(s){
-  const c = ckParts(s);
-  ckSetHTML($("badges"), c.badges); $("badges").title = c.title;
-  ckSetHTML($("cockpit"), c.cockpit);
+  ckSetHTML($("cockpit"), `<span class="ctx" title="context ${fmtTok(s.totalTokens)} of ${fmtTok(max)}">${ckCtx(s.totalTokens, max)}<span class="cknum ${cs}">${s.ctxEst ? "~" : ""}${fmtTok(s.totalTokens)}</span></span>` +
+    `<span style="display:flex" title="${esc(ckHeatTxt(s))}">${ckHeat(s)}</span><span class="ann">${ann}</span>`);
   $("hdr").classList.add("cockpit");
 }
 function cockpitOff(){
   $("hdr").classList.remove("cockpit");
   ckSetHTML($("badges"), ""); ckSetHTML($("cockpit"), "");
-  if (tipFor === "plane" && planeTipAnchor !== "sq") hideGaugeTip();
+  if (tipFor === "plane") hideGaugeTip();
 }
 
 // ---------- allowance gauge (per subscription account; tower polls the headers) ----------
@@ -1696,10 +1686,10 @@ function fillMemTip(){
 }
 function showMemTip(){ clearTimeout(tipHideT); if (!memLast) return; tipFor = "mem"; fillMemTip(); $("gaugetip").classList.add("on"); }
 // the plane card: everything the old sub line said, one row per glyph (tap the cockpit instruments or the badges)
-let planeTipAnchor = "cockpit";   // an id in the header, or "sq": the instruments in the plane's square
+let planeTipAnchor = "cockpit";
 function fillPlaneTip(){
-  const sq = planeTipAnchor === "sq", id = sq ? sqOn : view, s = id && sess(id), tip = $("gaugetip"), at = sq ? document.querySelector(".psq:not(.off) .sqck") : $(planeTipAnchor);
-  if (!s || s.kind || !at) return hideGaugeTip();
+  const id = talkTo(), s = id && sess(id), tip = $("gaugetip");
+  if (!s || s.kind) return hideGaugeTip();
   const model = s.model || "claude-fable-5", tok = s.lastToken || s.token, max = ckCtxMax(model), off = !hostUp(s.host), ind = Number(s.indent) || 0;
   const row = (g, k, v) => `<div class="ckrow"><span class="ckg">${g}</span><span class="w">${k}</span><span class="v">${v}</span></div>`;
   tip.innerHTML = `<div class="acctrow">${esc(s.title || id)}<span class="when">page ${esc(PAGE_VER.startsWith("__") ? "dev" : PAGE_VER.slice(0, 7))}</span></div>` +
@@ -1714,18 +1704,17 @@ function fillPlaneTip(){
     (s.dirty ? row(`<span class="cknum warn">ED</span>`, "edited", "history edited: the next turn rebuilds it") : "") +
     (ind ? row(`<span class="cknum warn">⇥${ind}</span>`, "detour", "depth " + ind) : "") +
     `<hr><div class="meta">lamps: H airfield · ED edited · ⇥ detour · S system prompt · MD CLAUDE.md · MM memory · SK skills · PR usage probes. Dark = normal, lit = look.</div>`;
-  const r = at.getBoundingClientRect(), th = tip.offsetHeight;
-  tip.style.top = (r.bottom + 6 + th > innerHeight - 6 ? Math.max(6, r.top - 6 - th) : r.bottom + 6) + "px";   // no room under it: above
+  const r = $(planeTipAnchor).getBoundingClientRect();
+  tip.style.top = (r.bottom + 6) + "px";
   tip.style.left = Math.max(8, Math.min(r.left, window.innerWidth - Math.min(330, window.innerWidth * .92) - 8)) + "px";
   tip.style.right = "auto";
 }
-function showPlaneTip(anchor){ clearTimeout(tipHideT); planeTipAnchor = anchor; tipFor = "plane"; $("gaugetip").classList.add("on"); fillPlaneTip(); }
-function planeTipOn(el, id){
-  el.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") showPlaneTip(id); });   // a finger: only the click, or it would open and close at once
-  el.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") hideGaugeTipSoon(); });
-  el.addEventListener("click", (e) => { e.stopPropagation(); $("gaugetip").classList.contains("on") && tipFor === "plane" && planeTipAnchor === id ? hideGaugeTip() : showPlaneTip(id); });
+function showPlaneTip(anchor){ clearTimeout(tipHideT); planeTipAnchor = anchor; tipFor = "plane"; fillPlaneTip(); $("gaugetip").classList.add("on"); }
+for (const id of ["cockpit", "badges"]) {
+  $(id).addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") showPlaneTip(id); });   // a finger: only the click, or it would open and close at once
+  $(id).addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") hideGaugeTipSoon(); });
+  $(id).addEventListener("click", (e) => { e.stopPropagation(); $("gaugetip").classList.contains("on") && tipFor === "plane" && planeTipAnchor === id ? hideGaugeTip() : showPlaneTip(id); });
 }
-for (const id of ["cockpit", "badges"]) planeTipOn($(id), id);
 // the card stays open while the pointer is on it (so ↻ in the usage card can be clicked); clicks inside don't close it
 let tipHideT = 0;
 function hideGaugeTipSoon(){ clearTimeout(tipHideT); tipHideT = setTimeout(hideGaugeTip, 250); }
@@ -1819,7 +1808,6 @@ function seatComposer(el){ if (composer.parentNode === el) return; el.appendChil
 function sqSwitch(id, restore){
   const was = sqOn, mp = {};
   if (was) stopModeSafe();
-  if (tipFor === "plane" && planeTipAnchor === "sq") hideGaugeTip();
   sqOn = id;
   if (was && sessions()[was]) mp[was] = { seenAt: Date.now() };
   if (id) {
@@ -1842,15 +1830,12 @@ function renderSquare(el, id, kb){   // kb: typing on a phone
   if (me$._key !== mk) { me$._key = mk; me$.classList.remove("open"); me$.scrollTop = 0; }
   const mt = !me ? "" : me.text.trim().replace(PASTE_IMG_RE, "🖼"), mh = me$.classList.contains("open") ? mt : mt.replace(/\s+/g, " ").slice(0, 600);
   if (me$._txt !== mh) me$.textContent = me$._txt = mh;
-  // its instruments, and at the end of that line what's going on
+  // one line, only while something's going on
   const said = !!last && (!b || last.key > b.key), q = queuedIn(s);   // said: written to since that response
   const st = [s.running ? `<b>✈ ${fmtFly(Date.now() - (s.startedAt || Date.now()))}</b>` : s.lastError ? /^(interrupted|stopped)/.test(s.lastError) ? "<b>◼ stopped</b>" : `<b class="e">✗ ${esc(String(s.lastError).slice(0, 160))}</b>` : "",
     q ? `⏭ ${q} queued` : ""].filter(Boolean).join(" · ");
   const se = el.querySelector(".sqst");
   if (se._html !== st) { se._html = st; se.innerHTML = st; }
-  const wide = !s.running && !!s.lastError && !/^(interrupted|stopped)/.test(s.lastError), ck = ckParts(s), kb$ = el.querySelector(".ckbadges");
-  el.querySelector(".sqbar").classList.toggle("wide", wide);
-  ckSetHTML(kb$, ck.badges); kb$.title = ck.title; ckSetHTML(el.querySelector(".ckpit"), ck.cockpit);
   const sig = fmt === "html" ? "html" + b.text : h;
   if (r._html !== sig) {
     r._html = sig; r.innerHTML = h;
@@ -1862,7 +1847,7 @@ function renderSquare(el, id, kb){   // kb: typing on a phone
   r.classList.toggle("old", !!(b && said));
   // the type shrinks so the whole response shows. If that's not enough, the square grows down into the empty space a tall
   // screen has under it; a response too long even for that gets a normal size and scrolls, from its top.
-  const fit = [key, sig.length, mk, wide, APRON_S, kb ? "" : tarH].join();
+  const fit = [key, sig.length, mk, !!st, APRON_S, kb ? "" : tarH].join();
   if (r._fit !== fit && !(r._len === key + sig.length && (kb || typingNow() && box.value))) {   // not under you while you type
     const t = r.firstElementChild, big = APRON_S > 560, low = big ? 13.5 : 12;
     const tryAll = () => { for (let px = big ? 18 : 16; px >= low; px -= .5) { t.style.fontSize = px + "px"; if (r.scrollHeight <= r.clientHeight + 1) return true; } };
@@ -1878,7 +1863,6 @@ const sqTall = () => (tarH + APRON_S) / 2 - 10;
 const sqMore = (r) => r.classList.toggle("more", r.scrollHeight - r.clientHeight - r.scrollTop > 6);
 
 function renderTarmac(){
-  cockpitOff();
   if (towerLive()) setStat("ok", "live");   // a plane's page puts its own word there
   if (termOn || term) closeTerm();
   if (noteEd) destroyNote();
@@ -1890,7 +1874,8 @@ function renderTarmac(){
   if (restore) { tarRestored = true; const f = place().tar; if (f && (isTar(f) || isPlane(f))) { tarPath = tarChain(f); tarAt = tarPath.length - 1; } }   // a reload comes back to the same tarmac
   tarSettle();
   const mid = isPlane(tarPath[tarAt]) ? tarPath[tarAt] : null;
-  if (mid !== sqOn) sqSwitch(mid, restore);
+  if (mid !== sqOn) { if (tipFor === "plane") hideGaugeTip(); sqSwitch(mid, restore); }
+  if (mid) renderCockpit(sess(mid)); else cockpitOff();   // its square is open: its status in the header, as on its full page
   for (const id of [...selected]) if (!sessions()[id]) selected.delete(id);  // deleted under us
   renderTarHead();
   $("selcount").textContent = selected.size + " selected";
@@ -1923,9 +1908,9 @@ function renderTarmac(){
     if (!el) {
       el = document.createElement("div");
       el.className = "apron" + (sq ? " psq" : ""); el.dataset.tar = f;
-      el.innerHTML = sq ? `<div class="sqme" title="the last thing you said; tap for all of it"></div><div class="sqr"></div><div class="sqbar"><div class="sqck"><span class="ckbadges"></span><span class="ckpit"></span></div><div class="sqst"></div></div><button class="sqfull" title="the full page: every box, files, terminal, flight plan">⤢ full page</button><div class="legend"></div>` : `<div class="tiles"></div><div class="selbox"></div><div class="nobody"></div><button class="addplane" aria-label="new">＋</button><div class="legend"></div>`;
+      el.innerHTML = sq ? `<div class="sqme" title="the last thing you said; tap for all of it"></div><div class="sqr"></div><div class="sqst"></div><button class="sqfull" title="the full page: every box, files, terminal, flight plan">⤢ full page</button><div class="legend"></div>` : `<div class="tiles"></div><div class="selbox"></div><div class="nobody"></div><button class="addplane" aria-label="new">＋</button><div class="legend"></div>`;
       rail.appendChild(el);
-      if (sq) { el.querySelector(".sqr").addEventListener("scroll", (e) => sqMore(e.target), { passive: true }); planeTipOn(el.querySelector(".sqck"), "sq"); }
+      if (sq) el.querySelector(".sqr").addEventListener("scroll", (e) => sqMore(e.target), { passive: true });
       if (had) { el.style.setProperty(tarV ? "--iy" : "--ix", "70px"); el.classList.add("in"); setTimeout(() => el.classList.remove("in"), 320); }
     }
     el.classList.toggle("sub", !!f && !sq);
