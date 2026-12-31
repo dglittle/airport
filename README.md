@@ -112,9 +112,8 @@ a turn failed and you haven't looked, ⏭ queued.
   ‹ there comes back to the square. Notes, embers and brand-new planes open
   their full page.
 - **Done with a plane? ✕ on its square lands it.** The ✕ (right of ⤢) turns into
-  a ? for a few seconds; tap that and the plane is off the tarmac, and the next
-  one that's ready there opens (the longest waiting first). It isn't deleted: it
-  goes to the **🛖 hangar** with its whole conversation, queued messages and
+  a ? for a few seconds; tap that and the plane is off, and you're back on
+  the tarmac it was on, with nothing open. It isn't deleted: it goes to the **🛖 hangar** with its whole conversation, queued messages and
   draft. The 🛖 button on the airport's bottom-left corner lists what's in there:
   ↩ puts one back where it was parked, ✕ deletes it for good. The bar on top has
   undo for 7 seconds, and a plane that's flying is only stopped once that's

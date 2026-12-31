@@ -1824,7 +1824,7 @@ function sqSwitch(id, restore){
   const was = sqOn, mp = {};
   if (was) stopModeSafe();
   sqOn = id;
-  if (was && sessions()[was]) mp[was] = { seenAt: autoNext && autoNext.id === was && Date.now() - autoNext.at < 2500 ? autoNext.seenAt : Date.now() };
+  if (was && sessions()[was]) mp[was] = { seenAt: Date.now() };
   if (id) {
     needPlane(id); hint("");
     mp[id] = restore || !sess(id).markedUnread ? { seenAt: Date.now() } : { seenAt: Date.now(), markedUnread: null };
@@ -2172,7 +2172,7 @@ function say(msg, undo){   // the small bar on top, with undo when there's somet
 $("say").lastElementChild.addEventListener("click", () => { const u = sayUndo; sayUndo = null; $("say").classList.remove("on"); if (u) { selected.clear(); u(); } });
 
 // ---- 🛬 landing a plane from its square: ✕ → ? → into the 🛖 hangar (a file on the tower, with all of it) ----
-let sqArm = null, tarWant = null, autoNext = null;   // the ✕ that's a ? now; the plane to open once it's back; the one that opened by itself
+let sqArm = null, tarWant = null;   // the ✕ that's a ? now; the plane to open once it's back
 const hangar = () => Object.entries((doc[0] || {}).hangar || {}).filter(([, h]) => h).sort((a, b) => b[1].at - a[1].at);
 function armSq(el){
   disarmSq();
@@ -2188,17 +2188,13 @@ function landSquare(){
   if (!towerLive()) return hint("not connected right now, so it can't land. Try again when it says live.");
   saveDraft();
   const q = queuedIn(s), note = [s.running && "✈ its turn stops when this goes", q && `⏭ ${q} queued, held`, Number(s.wakeEvery) && "⏰ paused", (drafts()[id] || "").trim() && "✎ draft kept"].filter(Boolean);
-  // the next one that's ready on the same tarmac opens, the longest waiting first
-  const next = parkedOn(f).filter((k) => k !== id && isPlane(k) && isReady(k)).sort((a, b) => (sess(a).lastRunEndedAt || 0) - (sess(b).lastRunEndedAt || 0))[0];
   send({ type: "update", patch: { sessions: { [id]: { seenAt: Date.now() } } } });
   send({ type: "hangar", op: "land", ids: [id] });
   const name = nameOf(id);
-  flyOff(el); buzz(12); selected.clear();
+  flyOff(el); buzz(12);
   shelf_merge(doc, { sessions: { [id]: null } });
-  tarPath = tarChain(next || f); tarAt = tarPath.length - 1;
-  autoNext = next ? { id: next, at: Date.now(), seenAt: sess(next).seenAt || null } : null;
-  renderTarmac();
-  say(["🛬 " + name + " → 🛖 hangar", ...note].join(" · "), () => { if (autoNext) autoNext.at = Date.now(); fromHangar(id); });
+  tarGo(f);   // the tarmac it was on, nothing open
+  say(["🛬 " + name + " → 🛖 hangar", ...note].join(" · "), () => fromHangar(id));
 }
 function fromHangar(id){   // it opens once the tower has put it back (tarWant)
   if (!send({ type: "hangar", op: "back", ids: [id] })) return say("Not connected right now: it's safe in the 🛖 hangar");
