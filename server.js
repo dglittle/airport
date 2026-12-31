@@ -139,6 +139,7 @@ function shelf_merge(shelf, incoming) {
 
 // ---------- doc + persistence ----------
 let doc = [null, null];
+let inside = false;   // the doc is a landed plane's own for a moment (inHangar): nothing to save or send
 try {
   const saved = JSON.parse(fs.readFileSync(DATA, "utf8"));
   doc = saved.length === 2 ? saved : [saved, null];
@@ -191,7 +192,7 @@ function apply(patch) {
   const was = {};   // each touched plane's version before the merge: a lite delta must tell a new plane from an edit
   if (isObj(patch) && isObj(patch.sessions)) for (const id of Object.keys(patch.sessions)) { const v = sessVer(id); was[id] = Array.isArray(v) ? v[0] : v; }
   const delta = shelf_merge(doc, [patch, null]);
-  if (delta) { fanDelta(delta, was); save(); }
+  if (delta && !inside) { fanDelta(delta, was); save(); }
   return delta;
 }
 
@@ -330,7 +331,7 @@ function servePlaneFile(req, res, url) {
   if (parts.length < 3 || !sameSecret(parts[0] || "", SERVE_KEY)) return fail(404, "not found");
   let id, rel; try { id = decodeURIComponent(parts[1]); rel = parts.slice(2).map(decodeURIComponent).join("/"); } catch (_) { return fail(400, "bad path"); }
   if (!rel || rel.endsWith("/")) rel += "index.html";
-  const s = sess(id);
+  const s = sess(id) || hangared(id);   // a landed plane's links keep working
   if (!s || s.kind) return fail(404, "no such plane");
   const host = hostSocket(s.host);
   if (!host) return fail(503, "the ground crew on " + s.host + " is offline");
@@ -740,10 +741,19 @@ function emberTells(id, w) {
   const o = st.owner && typeof st.owner === "object" ? st.owner : {};
   const owner = s.owner || (o.plane && (!o.tower || sameTower(o.tower)) ? String(o.plane) : null);
   const p = owner && sess(owner);
+  const says = () => {
+    let bare = s.url; try { const u = new URL(s.url); u.hash = ""; u.searchParams.delete("k"); bare = u.href; } catch (_) {}
+    return `🔥 ember "${s.title || st.title || id}" (tile ${id}${st.status ? ", " + st.status : ""}) says:\n`
+      + fresh.map((x) => String(x.text || "").slice(0, 4000)).join("\n") + `\n${bare}`;
+  };
+  if (!p && owner && hangared(owner)) {
+    const text = says();
+    try { inHangar(owner, () => addBox(owner, "user", text, { queued: true })); log("ember " + id + " → tell " + owner + " (in the hangar: it waits there)"); }
+    catch (e) { log("ember " + id + " → tell " + owner + ": " + e.message); }
+    return;
+  }
   if (!p || p.kind) { if (owner) log("ember " + id + ": owner '" + owner + "' isn't a plane here — tell dropped"); return; }
-  let bare = s.url; try { const u = new URL(s.url); u.hash = ""; u.searchParams.delete("k"); bare = u.href; } catch (_) {}
-  const text = `🔥 ember "${s.title || st.title || id}" (tile ${id}${st.status ? ", " + st.status : ""}) says:\n`
-    + fresh.map((x) => String(x.text || "").slice(0, 4000)).join("\n") + `\n${bare}`;
+  const text = says();
   log("ember " + id + " → tell " + owner);
   queueOrRun(owner, text, (error) => apply({ sessions: { [owner]: { queueWait: "⏭ waiting: " + error } } }));
 }
@@ -817,6 +827,136 @@ function reapDeleted(before) {
       if (host) { try { host.send(JSON.stringify({ type: "interrupt", session: id })); } catch (_) {} }
     }
 }
+
+// ---------- 🛖 the hangar: planes landed off the tarmac, kept whole ----------
+// {type:"hangar", op: land|back|drop, ids} (or POST /hangar). land: the plane leaves the doc for a file of its own,
+// <state>/hangar/<id>.json, and doc.hangar[id] keeps a line about it ({title, emoji, iconV, at, host, cwd, flying}).
+// back: it's on the tarmac again, every box of it. drop: the file goes, for good.
+// A plane that lands mid-turn flies on for LAND_MS, the time the page offers undo, and only then is it stopped. Until
+// its turn has ended it's in aloft, and what its crew says about it goes to its own little doc (inHangar), so nothing
+// of that turn is lost whenever it comes back.
+const HANGAR = path.join(STATE_DIR, "hangar"), LAND_MS = 8000;
+const aloft = new Map();   // id → {d: its own doc, at, t: the timer that stops its turn, w: the timer that writes it}
+const hangared = (id) => (doc[0].hangar || {})[id];
+const hangarFile = (id) => path.join(HANGAR, encodeURIComponent(id) + ".json");
+function hangarWrite(id, a) {
+  fs.mkdirSync(HANGAR, { recursive: true, mode: 0o700 });
+  const f = hangarFile(id);
+  fs.writeFileSync(f + ".tmp", JSON.stringify({ id, at: a.at, plane: a.d[0].sessions[id] }), { mode: 0o600 });
+  fs.renameSync(f + ".tmp", f);
+}
+function hangarRead(id) {
+  const j = JSON.parse(fs.readFileSync(hangarFile(id), "utf8")), d = [null, null];
+  shelf_merge(d, { sessions: { [id]: j.plane } });
+  return { d, at: j.at };
+}
+const hangarLine = (s, at) => ({ title: s.title || null, emoji: s.emoji || null, iconV: s.iconV || null, host: s.host || null, cwd: s.cwd || null, at, flying: s.running ? true : null });
+// run fn with a landed plane's own doc in the doc's place: the helpers (sess, addBox, apply…) then work on that plane
+function inHangar(id, fn) {
+  const a = aloft.get(id) || hangarRead(id), live = doc;
+  doc = a.d; inside = true;
+  try { fn(); } finally { doc = live; inside = false; }
+  const write = () => { try { hangarWrite(id, a); return true; } catch (e) { log("hangar " + id + ": " + e.message); return false; } };
+  if (a.d[0].sessions[id].running) {
+    aloft.set(id, a);
+    if (!a.w) a.w = setTimeout(() => { a.w = null; if (aloft.get(id) === a) write(); }, 1000);
+    return;
+  }
+  if (!write()) { aloft.set(id, a); return; }   // (a full disk: it stays in memory, and the next news or a stop of the tower writes it)
+  if (aloft.get(id) === a) { clearTimeout(a.t); clearTimeout(a.w); aloft.delete(id); }
+  if (hangared(id).flying) apply({ hangar: { [id]: { flying: null } } });
+}
+function hangarStop(id) {   // undo's time is up: a turn still flying is stopped (◼, crew away or not)
+  const a = aloft.get(id), s = a && a.d[0].sessions[id];
+  if (!s) return;
+  a.t = null;
+  if (!s.running) return;
+  const up = !!hostSocket(s.host);
+  inHangar(id, () => {
+    apply({ sessions: { [id]: up ? { stopping: true } : { running: false, state: "offline", stopOnReturn: s.runId || "?", lastError: "stopped while its ground crew was offline" } } });
+    if (up) routeInterrupt(id);
+  });
+}
+function hangarLand(ids) {
+  const patch = { sessions: {}, hangar: {} }, at = Date.now();
+  let err = null;
+  for (const id of new Set(ids)) {
+    const s = sess(id);
+    if (!s || s.kind) { err = "no such plane"; continue; }
+    const d = [null, null];
+    shelf_merge(d, { sessions: { [id]: JSON.parse(JSON.stringify(s)) } });
+    const a = { d, at, t: null, w: null }, old = hangared(id);
+    try {
+      if (old) {   // an earlier plane of the same name is in there: it keeps its place under a name of its own
+        const k = id + "~" + Number(old.at || 0).toString(36);
+        const o = hangarRead(id); o.d[0].sessions[k] = o.d[0].sessions[id]; hangarWrite(k, o);
+        aloft.delete(id); patch.hangar[k] = { ...old, flying: null };
+      }
+      hangarWrite(id, a);
+    } catch (e) { err = "couldn't write it to the hangar (" + e.message + "): it stays on the tarmac"; log("hangar " + id + ": " + e.message); continue; }
+    if (s.running) { a.t = setTimeout(() => hangarStop(id), LAND_MS); aloft.set(id, a); }
+    patch.sessions[id] = null; patch.hangar[id] = hangarLine(s, at);
+    log("🛖 landed " + id + (s.running ? " (flying: stops in " + LAND_MS / 1000 + " s)" : ""));
+  }
+  apply(patch);
+  return err;
+}
+function hangarBack(ids) {
+  const patch = { sessions: {}, hangar: {} };
+  let err = null;
+  for (const id of new Set(ids)) {
+    if (!hangared(id)) { err = "it isn't in the hangar"; continue; }
+    if (sess(id)) { err = "another plane has its name now: " + id; continue; }
+    let a; try { a = aloft.get(id) || hangarRead(id); } catch (e) { err = "couldn't read it: " + e.message; continue; }
+    clearTimeout(a.t); clearTimeout(a.w); aloft.delete(id);
+    const s = a.d[0].sessions[id], up = !!hostSocket(s.host);
+    s.state = !up ? "offline" : s.running ? "processing" : "ready";
+    if (Date.now() - a.at > LAND_MS && Number(s.wakeEvery)) { s.lastWakeAt = Date.now(); delete s.wakeWait; }   // ⏰ its clock starts over, instead of every wake it missed being due
+    if (!s.running && Object.values(s.messages || {}).some((b) => b && b.queued && !b.synced)) s.queueWait = "held while it was in the hangar; ⚡ sends the queue";
+    patch.sessions[id] = s; patch.hangar[id] = null;
+    log("🛖 back on the tarmac: " + id);
+    setTimeout(() => { if (sess(id) && !hangared(id)) fs.unlink(hangarFile(id), () => {}); }, 5000);   // (the doc is on disk by then)
+  }
+  apply(patch);
+  recentSoon();
+  return err;
+}
+function hangarDrop(ids) {
+  const patch = { hangar: {} };
+  for (const id of ids) {
+    if (!hangared(id)) continue;
+    const a = aloft.get(id);
+    if (a) { clearTimeout(a.t); clearTimeout(a.w); aloft.delete(id); const h = hostSocket(a.d[0].sessions[id].host); if (h) try { h.send(JSON.stringify({ type: "interrupt", session: id })); } catch (_) {} }
+    try { fs.unlinkSync(hangarFile(id)); } catch (e) { if (e.code !== "ENOENT") return e.message; }
+    patch.hangar[id] = null;
+    log("🛖 deleted from the hangar: " + id);
+  }
+  apply(patch);
+  return null;
+}
+function hangarOp(op, ids) {
+  ids = (Array.isArray(ids) ? ids : []).filter((x) => typeof x === "string" && x);
+  if (!ids.length) return "no ids";
+  return op === "land" ? hangarLand(ids) : op === "back" ? hangarBack(ids) : op === "drop" ? hangarDrop(ids) : "op: land|back|drop";
+}
+// at start: the files are the truth. One the doc doesn't list gets its line back; a line without its file goes.
+(() => {
+  let files = []; try { files = fs.readdirSync(HANGAR).filter((f) => f.endsWith(".json")); } catch (_) {}
+  const patch = { hangar: {} }, have = new Set();
+  for (const f of files) {
+    const id = decodeURIComponent(f.slice(0, -5)); have.add(id);
+    if (sess(id)) {   // it's on the tarmac (the tower stopped right after ↩ back, or right after a landing): the doc's copy counts
+      if (hangared(id)) patch.hangar[id] = null;
+      try { if (orderedBoxes(sess(id)).length >= orderedBoxes(hangarRead(id).d[0].sessions[id]).length) fs.unlinkSync(hangarFile(id)); } catch (e) { log("hangar " + f + ": " + e.message); }
+      continue;
+    }
+    if (hangared(id) && !hangared(id).flying) continue;
+    try { const a = hangarRead(id), s = a.d[0].sessions[id]; patch.hangar[id] = hangarLine(s, a.at); if (s.running) aloft.set(id, { ...a, t: null, w: null }); } catch (e) { log("hangar " + f + ": " + e.message); }
+  }
+  for (const id of Object.keys(doc[0].hangar || {})) if (!have.has(id)) patch.hangar[id] = null;
+  apply(patch);
+})();
+setTimeout(() => { if (!(doc[0].towerFeatures || {}).hangar) apply({ towerFeatures: { hangar: 1 } }); }, 0);
 
 // ---------- page version (clients self-reload when airport.html changes) ----------
 let HTML_VER = "";
@@ -1387,6 +1527,10 @@ const handler = (req, res) => {
         queueOrRun(String(j.id || ""), j.text, (e) => { failed = e; });
         return failed ? json(res, 409, { ok: false, error: failed }) : json(res, 200, { ok: true });
       }
+      if (url.pathname === "/hangar") {
+        const err = hangarOp(j.op, j.ids);
+        return err ? json(res, 409, { ok: false, error: err }) : json(res, 200, { ok: true });
+      }
       if (url.pathname === "/ember")
         return emberControl(String(j.id || ""), String(j.action || ""), (r) => json(res, r && r.ok ? 200 : 409, r));
       if (url.pathname === "/wake") {
@@ -1460,6 +1604,9 @@ wss.on("connection", (ws, req) => {
           if (flying && s.running && !pendingDone.has(id))            // the crew came back without that turn: it died
             addBox(id, "tool", "✗ ground crew restarted mid-turn — this run was lost (work already on disk is kept; ⚡ to continue)", { synced: true, err: true });
         }
+        for (const id of flying || []) if (hangared(id) && !(aloft.get(id) || {}).t) stopNow.push(id);   // landed meanwhile
+        for (const [id, a] of [...aloft]) if (flying && a.d[0].sessions[id].host === m.host && !flying.has(id) && !pendingDone.has(id))
+          inHangar(id, () => { apply({ sessions: { [id]: { state: "ready", running: false, stopping: null } } }); addBox(id, "tool", "✗ ground crew restarted mid-turn — this run was lost (work already on disk is kept; ⚡ to continue)", { synced: true, err: true }); });
         apply(patch);
         for (const id of stopNow) { try { ws.send(JSON.stringify({ type: "interrupt", session: id })); } catch (_) {} }
         try { ws.send(JSON.stringify({ type: "hello", acks: 1 })); } catch (_) {} // this tower acks run-done (by turn id)
@@ -1487,6 +1634,16 @@ wss.on("connection", (ws, req) => {
 
     if (!authed) return;
 
+    // news about a plane in the hangar goes to its own doc: this same handler runs again, with that one in place
+    if (ws._role === "host" && ["addbox", "run-done", "run-busy"].includes(m.type) && typeof m.session === "string" && !sess(m.session) && hangared(m.session)) {
+      try { inHangar(m.session, () => ws.emit("message", data)); } catch (e) { log("hangar " + m.session + ": " + e.message); }
+      return;
+    }
+    if (m.type === "hangar" && ws._role === "browser") {
+      const error = hangarOp(m.op, m.ids);
+      if (error) { try { ws.send(JSON.stringify({ type: "hangar-failed", op: m.op, error })); } catch (_) {} }
+      return;
+    }
     if (m.type === "update" && m.patch && typeof m.patch === "object") {
       const before = { ...(doc[0].sessions || {}) };
       apply(m.patch);
@@ -1839,5 +1996,6 @@ server.listen(PORT, BIND, () => {
   log(`✈ airport tower ${VERSION} on ${CERT ? "https" : "http"}://[${BIND}]:${PORT} — ${Object.keys(ss).length} session(s), auth ${PASS ? "ON" : "OFF (open)"}, data ${DATA}`);
 });
 
-process.on("SIGINT", () => { try { fs.writeFileSync(DATA, JSON.stringify(doc)); } catch (_) {} process.exit(0); });
-process.on("SIGTERM", () => { try { fs.writeFileSync(DATA, JSON.stringify(doc)); } catch (_) {} process.exit(0); });
+const hangarFlush = () => { for (const [id, a] of aloft) try { hangarWrite(id, a); } catch (_) {} };
+process.on("SIGINT", () => { hangarFlush(); try { fs.writeFileSync(DATA, JSON.stringify(doc)); } catch (_) {} process.exit(0); });
+process.on("SIGTERM", () => { hangarFlush(); try { fs.writeFileSync(DATA, JSON.stringify(doc)); } catch (_) {} process.exit(0); });

@@ -290,10 +290,24 @@
   .psq .text.none{ color:var(--dim); text-align:center; padding-top:18%; }
   .psq .sqst{ flex:0 0 auto; padding:2px 14px 3px; font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .psq .sqst:empty{ display:none; } .psq .sqst b{ color:var(--run); font-weight:600; } .psq .sqst b.e{ color:var(--bad); }
-  .psq .sqfull{ position:absolute; z-index:6; top:0; right:calc(var(--S)*.05); transform:translateY(-54%); height:22px; padding:0 9px; border:0; border-radius:11px; background:#22365c; color:var(--ink);
+  .psq .sqfull{ position:absolute; z-index:6; top:0; right:calc(var(--S)*.05 + 30px); transform:translateY(-54%); height:22px; padding:0 9px; border:0; border-radius:11px; background:#22365c; color:var(--ink);
     font:700 12px -apple-system,system-ui,sans-serif; cursor:pointer; -webkit-tap-highlight-color:transparent; }
-  .psq .sqfull::after{ content:""; position:absolute; inset:-12px -10px; } .psq.off .sqfull{ display:none; }
-  .psq > .legend{ max-width:62%; } .legend img{ width:15px; height:15px; border-radius:4px; object-fit:cover; flex:0 0 auto; }
+  .psq .sqfull::after{ content:""; position:absolute; inset:-12px -4px -12px -10px; } .psq.off .sqfull, .psq.off .sqx{ display:none; }
+  /* 🛬 land it: ✕, a tap turns that into a ?, a tap on the ? lands it */
+  .psq .sqx{ position:absolute; z-index:6; top:0; right:calc(var(--S)*.05); transform:translateY(-54%); width:22px; height:22px; padding:0; border:0; border-radius:50%; background:#22365c; color:var(--ink);
+    font:700 12px -apple-system,system-ui,sans-serif; cursor:pointer; -webkit-tap-highlight-color:transparent; transition:background .22s,color .22s,scale .22s; }
+  .psq .sqx::after{ content:""; position:absolute; inset:-12px -16px -12px -4px; }
+  .psq .sqx span{ position:absolute; inset:0; display:grid; place-items:center; transition:rotate .26s,scale .26s,opacity .2s; }
+  .psq .sqx .q{ font-size:15px; } .psq .sqx .q, .psq .sqx.sure .x{ opacity:0; scale:.3; } .psq .sqx .q{ rotate:-120deg; } .psq .sqx.sure .x{ rotate:120deg; }
+  .psq .sqx.sure{ background:var(--accent); color:#1a1206; scale:1.25; } .psq .sqx.sure .q{ opacity:1; scale:1; rotate:0deg; }
+  .goner{ position:fixed; z-index:180; pointer-events:none; overflow:hidden; transition:transform .38s cubic-bezier(.5,0,.8,.4),opacity .38s; }
+  @media (prefers-reduced-motion:reduce){ .psq .sqx, .psq .sqx span{ transition:none; } .goner{ display:none; } }
+  .hangarbtn{ position:absolute; z-index:3; left:calc(var(--S)*.03); bottom:calc(var(--S)*.03); height:36px; padding:0 13px; border-radius:18px; border:1px solid #6d8cc4; background:#16243f; color:var(--ink); font:700 13px -apple-system,system-ui,sans-serif; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .apron.off .hangarbtn{ pointer-events:none; }
+  .hrow{ display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--rule); } .hrow .ic{ position:relative; flex:0 0 38px; height:38px; border-radius:9px; overflow:hidden; display:grid; place-items:center; font-size:22px; } .hrow .ic img{ position:absolute; inset:0; width:100%; height:100%; }
+  .hrow .t{ flex:1 1 0; min-width:0; font-weight:600; font-size:14px; overflow-wrap:anywhere; } .hrow small{ display:block; font-weight:400; font-size:12px; color:var(--muted); }
+  .hrow button{ flex:0 0 auto; height:40px; min-width:40px; border-radius:10px; border:1px solid var(--rule); background:var(--panel2); color:var(--ink); font-size:13px; font-weight:600; padding:0 11px; cursor:pointer; } .hrow button.x{ color:var(--bad); }
+  .psq > .legend{ max-width:62%; } .psq:not(.off) > .legend{ max-width:calc(90% - 134px); } .legend img{ width:15px; height:15px; border-radius:4px; object-fit:cover; flex:0 0 auto; }
   .psq #composer.on{ position:relative; display:flex; align-items:flex-end; gap:7px; padding:7px 8px 8px; border-radius:0 0 calc(var(--S)*.03) calc(var(--S)*.03); }
   .psq #box{ flex:1 1 0; width:auto; min-width:0; }
   .psq #interim, .psq #dm, .psq .controls > :not(#dictbtn):not(#stopbtn):not(#runbtn){ display:none; }
@@ -1255,6 +1269,7 @@ function connect(){
       loadDevices(); return;
     }
     if (m.type === "auth-failed") { gated = true; try { ws.close(); } catch(_){} renderGate(); return; }
+    if (m.type === "hangar-failed") { say("✗ " + m.error); if (m.op === "land") ws.close(); return; }   // (reconnecting gets the doc as it really is)
     if (m.type === "run-failed") { hint("✗ " + (m.error || "run failed")); render(); return; }
     if (m.type === "fs-res" || m.type === "ctxtrim-res") { const cb = fsReqs.get(m.reqId); fsReqs.delete(m.reqId); if (cb) cb(m); return; }
     if (m.type === "term-data") { if (term && m.termId === termId) term.write(m.data); return; }
@@ -1809,7 +1824,7 @@ function sqSwitch(id, restore){
   const was = sqOn, mp = {};
   if (was) stopModeSafe();
   sqOn = id;
-  if (was && sessions()[was]) mp[was] = { seenAt: Date.now() };
+  if (was && sessions()[was]) mp[was] = { seenAt: autoNext && autoNext.id === was && Date.now() - autoNext.at < 2500 ? autoNext.seenAt : Date.now() };
   if (id) {
     needPlane(id); hint("");
     mp[id] = restore || !sess(id).markedUnread ? { seenAt: Date.now() } : { seenAt: Date.now(), markedUnread: null };
@@ -1872,6 +1887,7 @@ function renderTarmac(){
   $("hdr-icon").classList.remove("on");
   const restore = !tarRestored && !!doc[0];
   if (restore) { tarRestored = true; const f = place().tar; if (f && (isTar(f) || isPlane(f))) { tarPath = tarChain(f); tarAt = tarPath.length - 1; } }   // a reload comes back to the same tarmac
+  if (tarWant && (isPlane(tarWant.id) || Date.now() - tarWant.at > 8000)) { if (isPlane(tarWant.id)) { tarPath = tarChain(tarWant.id); tarAt = tarPath.length - 1; } tarWant = null; }   // back from the hangar: open it
   tarSettle();
   const mid = isPlane(tarPath[tarAt]) ? tarPath[tarAt] : null;
   if (mid !== sqOn) { if (tipFor === "plane") hideGaugeTip(); sqSwitch(mid, restore); }
@@ -1908,7 +1924,7 @@ function renderTarmac(){
     if (!el) {
       el = document.createElement("div");
       el.className = "apron" + (sq ? " psq" : ""); el.dataset.tar = f;
-      el.innerHTML = sq ? `<div class="sqme" title="the last thing you said; tap for all of it"></div><div class="sqr"></div><div class="sqst"></div><button class="sqfull" title="the full page: every box, files, terminal, flight plan">⤢ full page</button><div class="legend"></div>` : `<div class="tiles"></div><div class="selbox"></div><div class="nobody"></div><button class="addplane" aria-label="new">＋</button><div class="legend"></div>`;
+      el.innerHTML = sq ? `<div class="sqme" title="the last thing you said; tap for all of it"></div><div class="sqr"></div><div class="sqst"></div><button class="sqfull" title="the full page: every box, files, terminal, flight plan">⤢ full page</button><button class="sqx" title="land it: off the tarmac, into the 🛖 hangar" aria-label="land it"><span class="x">✕</span><span class="q">?</span></button><div class="legend"></div>` : `<div class="tiles"></div><div class="selbox"></div><div class="nobody"></div>${f ? "" : `<button class="hangarbtn" title="the planes you've landed: bring one back, or delete it for good"></button>`}<button class="addplane" aria-label="new">＋</button><div class="legend"></div>`;
       rail.appendChild(el);
       if (sq) el.querySelector(".sqr").addEventListener("scroll", (e) => sqMore(e.target), { passive: true });
       if (had) { el.style.setProperty(tarV ? "--iy" : "--ix", "70px"); el.classList.add("in"); setTimeout(() => el.classList.remove("in"), 320); }
@@ -1932,6 +1948,7 @@ function renderTarmac(){
       return renderSquare(el, f, kb);
     }
     const ids = parkedOn(f), box = el.querySelector(".tiles"), seen = new Set(ids);
+    if (!f) { const b = el.querySelector(".hangarbtn"), n = hangar().length; b.textContent = "🛖 " + n; b.style.display = n ? "" : "none"; }
     const nobody = !ids.length && f ? `Empty for now. Drag planes here from the tarmac ${tarV ? "above" : "on the left"}, or roll one out with ＋` : "";
     if (el._nobody !== nobody) { el._nobody = nobody; el.querySelector(".nobody").textContent = nobody; }
     for (const c of [...box.children]) if (!seen.has(c.dataset.id)) c.remove();
@@ -2154,6 +2171,59 @@ function say(msg, undo){   // the small bar on top, with undo when there's somet
 }
 $("say").lastElementChild.addEventListener("click", () => { const u = sayUndo; sayUndo = null; $("say").classList.remove("on"); if (u) { selected.clear(); u(); } });
 
+// ---- 🛬 landing a plane from its square: ✕ → ? → into the 🛖 hangar (a file on the tower, with all of it) ----
+let sqArm = null, tarWant = null, autoNext = null;   // the ✕ that's a ? now; the plane to open once it's back; the one that opened by itself
+const hangar = () => Object.entries((doc[0] || {}).hangar || {}).filter(([, h]) => h).sort((a, b) => b[1].at - a[1].at);
+function armSq(el){
+  disarmSq();
+  sqArm = { el, at: Date.now(), t: setTimeout(disarmSq, 4000) };
+  el.classList.add("sure"); el.setAttribute("aria-label", "sure? tap again to land it"); buzz(8);
+}
+function disarmSq(){ if (!sqArm) return; clearTimeout(sqArm.t); sqArm.el.classList.remove("sure"); sqArm.el.setAttribute("aria-label", "land it"); sqArm = null; }
+document.addEventListener("pointerdown", (e) => { if (sqArm && !sqArm.el.contains(e.target)) disarmSq(); }, true);
+function landSquare(){
+  const id = sqOn, s = sess(id), f = folderOf(id), el = sqArm.el.closest(".psq");
+  disarmSq();
+  if (!((doc[0] || {}).towerFeatures || {}).hangar) return hint("this tower has no hangar yet (restart pending)");
+  if (!towerLive()) return hint("not connected right now, so it can't land. Try again when it says live.");
+  saveDraft();
+  const q = queuedIn(s), note = [s.running && "✈ its turn stops when this goes", q && `⏭ ${q} queued, held`, Number(s.wakeEvery) && "⏰ paused", (drafts()[id] || "").trim() && "✎ draft kept"].filter(Boolean);
+  // the next one that's ready on the same tarmac opens, the longest waiting first
+  const next = parkedOn(f).filter((k) => k !== id && isPlane(k) && isReady(k)).sort((a, b) => (sess(a).lastRunEndedAt || 0) - (sess(b).lastRunEndedAt || 0))[0];
+  send({ type: "update", patch: { sessions: { [id]: { seenAt: Date.now() } } } });
+  send({ type: "hangar", op: "land", ids: [id] });
+  const name = nameOf(id);
+  flyOff(el); buzz(12); selected.clear();
+  shelf_merge(doc, { sessions: { [id]: null } });
+  tarPath = tarChain(next || f); tarAt = tarPath.length - 1;
+  autoNext = next ? { id: next, at: Date.now(), seenAt: sess(next).seenAt || null } : null;
+  renderTarmac();
+  say(["🛬 " + name + " → 🛖 hangar", ...note].join(" · "), () => { if (autoNext) autoNext.at = Date.now(); fromHangar(id); });
+}
+function fromHangar(id){   // it opens once the tower has put it back (tarWant)
+  if (!send({ type: "hangar", op: "back", ids: [id] })) return say("Not connected right now: it's safe in the 🛖 hangar");
+  tarWant = { id, at: Date.now() };
+}
+function flyOff(el){   // a picture of the square, leaving
+  const r = el.getBoundingClientRect(), g = el.cloneNode(true);
+  g.querySelectorAll("iframe,#composer").forEach((x) => x.remove());
+  g.classList.add("goner"); g.classList.remove("in"); g.style.cssText += `;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;translate:none;--S:${APRON_S}px`;
+  document.body.appendChild(g); void g.offsetWidth; g.style.transform = "translate(-30%,46%) scale(.08)"; g.style.opacity = 0; setTimeout(() => g.remove(), 420);
+}
+function hangarSheet(){
+  const rows = hangar().map(([id, h]) => `<div class="hrow"><div class="ic">${esc(emojiFor(id, h))}${iconImg(id, h, "")}</div><div class="t">${esc(h.title || id)}<small>landed ${ago(h.at)} ago</small></div><button data-back="${esc(id)}">↩ back</button><button class="x" data-gone="${esc(id)}" aria-label="delete for good">✕</button></div>`).join("");
+  sheet(`<h3>🛖 hangar</h3><div class="hint" style="margin:0 0 8px">The planes you've landed, with everything in them. Nothing in here flies or wakes up.</div>${rows}<div class="btns"><button data-x>close</button></div>`, (ov) => ov.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-back]"), x = e.target.closest("[data-gone]");
+    if (b) { ov.remove(); fromHangar(b.dataset.back); }
+    if (!x) return;
+    if (!x.dataset.sure) { x.dataset.sure = 1; x.textContent = "delete?"; setTimeout(() => { delete x.dataset.sure; x.textContent = "✕"; }, 4000); return; }
+    const id = x.dataset.gone, d = drafts();
+    if (!send({ type: "hangar", op: "drop", ids: [id] })) return;
+    delete d[id]; localStorage.setItem(LS_DRAFTS, JSON.stringify(d));
+    x.closest(".hrow").remove(); if (!ov.querySelector(".hrow")) ov.remove();
+  }));
+}
+
 // ---- its sheets ----
 function pickSheet(html, pick){
   return sheet(html, (ov) => ov.addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (b) { ov.remove(); pick(b.dataset.v); } }));
@@ -2369,6 +2439,9 @@ tarmacEl.addEventListener("click", (e) => {
   const put = e.target.closest("[data-put]");
   if (put) { tarPath = tarPath.slice(0, Math.max(1, tarPath.indexOf(put.dataset.put))); tarAt = Math.min(tarAt, tarPath.length - 1); return renderTarmac(); }
   if (e.target.closest(".sqfull") && sqOn) return openSession(sqOn);
+  const x = e.target.closest(".sqx");
+  if (x && sqOn) return sqArm && sqArm.el === x ? Date.now() - sqArm.at > 300 && landSquare() : armSq(x);   // (a double tap doesn't land it)
+  if (e.target.closest(".hangarbtn")) return hangarSheet();
   const me = e.target.closest(".sqme");
   if (me && sqOn && !String(getSelection())) { me.classList.toggle("open"); me.scrollTop = 0; return renderTarmac(); }
   if (e.target.closest(".addplane")) newSheet();
@@ -3570,7 +3643,7 @@ function outboxCheck(){
   if (!o.length) return;
   const keep = [], back = [];
   for (const e of o) {
-    if (towerLive() && outboxArrived(e)) continue;                       // the tower has it
+    if (towerLive() && (outboxArrived(e) || (doc[0].hangar || {})[e.session])) continue;   // the tower has it (or it landed with its plane, right after)
     // live doc: anything older than OUTBOX_MS that isn't in it never arrived. No tower at all (an offline
     // reload): give it 5 s to connect first.
     const old = Date.now() - e.at > OUTBOX_MS;

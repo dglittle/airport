@@ -111,6 +111,16 @@ a turn failed and you haven't looked, ⏭ queued.
   on its corner is everything else (every box, files, terminal, flight plan);
   ‹ there comes back to the square. Notes, embers and brand-new planes open
   their full page.
+- **Done with a plane? ✕ on its square lands it.** The ✕ (right of ⤢) turns into
+  a ? for a few seconds; tap that and the plane is off the tarmac, and the next
+  one that's ready there opens (the longest waiting first). It isn't deleted: it
+  goes to the **🛖 hangar** with its whole conversation, queued messages and
+  draft. The 🛖 button on the airport's bottom-left corner lists what's in there:
+  ↩ puts one back where it was parked, ✕ deletes it for good. The bar on top has
+  undo for 7 seconds, and a plane that's flying is only stopped once that's
+  gone. In the hangar nothing flies: ⏰ timers pause, the queue is held, and
+  what its embers have to say waits as ⏭ queued. Embers themselves keep burning,
+  and a ▦ tarmac stays when its lead lands.
 - A plane that's on a ▦ tarmac has a strip on top of its full page: the tarmac's
   name (tap to move the plane) and its neighbours, one tap away. On the airport
   itself, "▦ airport ▾" in the flight plan does the same move.
@@ -563,6 +573,7 @@ Env vars, or `KEY=VALUE` lines in `~/.airport/.env` (env wins):
 | `AIRPORT_STATE_DIR` | both | `~/.airport` | `.env`, token state |
 | `OPENAI_API_KEY` | tower | *(unset)* | enables 🎙 dictation (and `POST /whisper`) |
 | *(file)* `~/.airport/serve.key` | tower | *(made on first start)* | the secret in plane-file URLs, `GET /p/<key>/<plane>/<path>`: an .html a plane writes is served with its images/CSS/links working (the file viewer uses it; ↗ opens it full screen). Read through the plane's ground crew with the explorer's cwd checks; every response is CSP-sandboxed. Delete the file + restart the tower to revoke all links |
+| *(folder)* `~/.airport/hangar/` | tower | *(made on first landing)* | the 🛖 hangar: one `<plane id>.json` per landed plane, all of it (mode 600). The files are the truth: `doc.hangar` is rebuilt from them at start |
 | *(file)* `~/.airport/brief.md` | tower | *(absent)* | this machine's own notes for the 🧭 briefing (ports in use, memory etiquette, local tools); appended to the generic brief, re-read on change |
 | `AIRPORT_QUICK` | tower | `~/.airport/quick.md` | the ⚡ quick plane's file: its settings and system prompt (see *A session's life*); absent = no quick button; re-read on change |
 | `AIRPORT_DICTATE_MERGE_MODEL` | tower | `gpt-5.4-nano` | the model that merges the engines' versions of each dictated chunk |
@@ -630,11 +641,11 @@ versions. A browser that doesn't ask (an older page, icon watch) and every
 ground crew get the full doc and every delta. Writers send
 `{type:"update", patch}` (unversioned; the tower is the single merge point).
 Browsers: `run` / `queue` / `pump` / `interrupt` / `addbox` / `fs` / `term` / `ember` /
-`ctxtrim {op: plan|apply|undo, frac}`.
+`ctxtrim {op: plan|apply|undo, frac}` / `hangar {op: land|back|drop, ids}`.
 Daemons: `addbox` / `run-done` / `fs-res` / `ctxtrim-res`. HTTP (curl-able, all POSTs take
 `pass`): `POST /update`, `POST /run {id, text?}`, `POST /pump {id}`,
 `POST /wake {id}`, `POST /queue {id, text}`, `POST /ember {id, action}`,
-`POST /icon`, `POST /whisper`, `GET /dictate/vocab`, `POST /dictate/chunk`
+`POST /hangar {op, ids}`, `POST /icon`, `POST /whisper`, `GET /dictate/vocab`, `POST /dictate/chunk`
 (audio → NDJSON, one line per engine), `POST /dictate/merge`; `GET /doc` (all of it;
 `?lite=1&open=<id>,…` = the lite doc, as `tarmac.js show` uses), `GET /health`,
 `GET /icon/<id>.png`.
@@ -643,6 +654,7 @@ The doc:
 
 ```js
 { pageVersion, hosts: { mac: { online, lastSeen, roots, sessRoot, defaultModel, … } },
+  hangar: { "<id>": { title, emoji, iconV, host, cwd, at, flying } },   // 🛖 landed planes (the rest is in their files); flying: its turn hasn't ended yet
   sessions: { "<id>": {
     kind,                       // absent = claude session; "note" = a 📝 text file (only title/emoji/x/y/text/editedAt apply);
                                 //   "ember" = a 🔥 ember tile (title/emoji/x/y/url/owner/em/emTold)
