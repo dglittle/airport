@@ -385,19 +385,19 @@ function trimNote(m) {
 const termOwners = new Map(); // termId -> {ws (browser), hostName}
 
 // ---------- run routing (the ⚡): tower builds a self-contained command ----------
-// ---------- 📋 the board: a pane beside the chat that stays put while the replies go by ----------
-// s.board = its markdown. The plane writes it with `tarmac.js board` (boardBy "plane"); the user ticks, edits, wipes or
+// ---------- 📋 the whiteboard: a pane beside the chat that stays put while the replies go by ----------
+// s.board = its markdown. The plane writes it with `tarmac.js whiteboard` (boardBy "plane"); the user ticks, edits, wipes or
 // pins a reply to it in the page (boardBy "user"). The plane knows what it wrote itself, so it's only told when the user
-// changed the board since (boardAt > boardTold), or when its transcript lost the board (rebuilt, trimmed, moved).
+// changed the whiteboard since (boardAt > boardTold), or when its transcript lost the whiteboard (rebuilt, trimmed, moved).
 // That note is a user box of its own, AFTER the message it rides with: a zap of that turn then finds its exact prompt.
 function boardNote(s) {
   const edited = s.boardBy === "user" && (s.boardAt || 0) > (s.boardTold || 0);
   const moved = s.claudeSessionId && (s.sidHost !== s.host || (s.sidRunner === "codex") !== /^gpt-/.test(s.model || ""));
   if (!edited && !(s.board && (s.dirty || (s.trim && s.trim.text) || moved))) return null;
   const who = doc[0].owner || "the user";
-  return (edited ? `📋 (from airport) ${who} ${s.board ? "changed" : "wiped"} the board since you last saw it.` : "📋 (from airport) A reminder of the board beside this chat.")
-    + (s.board ? ` It now reads:\n\n<board>\n${s.board}\n</board>\n\n${who} has it in view, so there's no need to repeat it in your reply.` : " It's empty now.")
-    + ` You can change it: \`node ~/airport/tarmac.js board\` prints how.`;
+  return (edited ? `📋 (from airport) ${who} ${s.board ? "changed" : "wiped"} the whiteboard since you last saw it.` : "📋 (from airport) A reminder of the whiteboard beside this chat.")
+    + (s.board ? ` It now reads:\n\n<whiteboard>\n${s.board}\n</whiteboard>\n\n${who} has it in view, so there's no need to repeat it in your reply.` : " It's empty now.")
+    + ` You can change it: \`node ~/airport/tarmac.js whiteboard\` prints how.`;
 }
 function routeRun(id, text, fail) {
   const s = sess(id);
@@ -461,7 +461,7 @@ function routeRun(id, text, fail) {
 // ---------- 🕘 recent prompts: what was asked lately, across every plane ----------
 // doc.recent = the last RECENT_MAX prompts, newest first: [{id, title, ts, text, reply, gone?}]. A prompt is a run of
 // user boxes next to each other (as one turn carries them); `reply` is the first line of the last ai box that
-// follows it (null while its turn flies). Not prompts: ⏰ timer wakes, ⛽ pump messages, 🧭 briefings, 📋 board notes,
+// follows it (null while its turn flies). Not prompts: ⏰ timer wakes, ⛽ pump messages, 🧭 briefings, 📋 whiteboard notes,
 // 🔥 ember tells. It is rebuilt from the planes' boxes whenever a user box is added or a turn starts or lands; a prompt whose plane was removed
 // since stays on the list (gone: true) until newer ones push it off. A ⚡ quick plane's file gets it as {recent}.
 const RECENT_MAX = 20, RECENT_TEXT = 300, RECENT_REPLY = 240;
