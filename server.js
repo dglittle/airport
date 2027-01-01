@@ -399,30 +399,42 @@ function boardNote(s) {
     + (s.board ? ` It now reads:\n\n<whiteboard>\n${s.board}\n</whiteboard>\n\n${who} has it in view, so there's no need to repeat it in your reply.` : " It's empty now.")
     + ` You can change it: \`node ~/airport/tarmac.js whiteboard\` prints how.`;
 }
-function routeRun(id, text, fail) {
+// Starts a plane's turn: true = it took off. "queued" = its airfield is full or away, so the message waits in
+// the plane as ⏭ queued and flies by itself (parkRun, kickQueues). Anything else = refused: fail(why) was called.
+function turnsOn(hostName) {   // per-airfield turn cap: UI override (hosts[h].turnCap) > daemon's env default
+  const h = (doc[0].hosts || {})[hostName] || {};
+  return { cap: Math.max(1, Number(h.turnCap) || Number(h.maxTurns) || 2),
+    flying: Object.values(doc[0].sessions || {}).filter((x) => x && x.host === hostName && x.running).length };
+}
+function pendingTail(s) {   // what the next turn would say: the trailing run of unsynced user boxes
+  const boxes = orderedBoxes(s);
+  let i = boxes.length;
+  while (i > 0 && boxes[i - 1].role === "user" && !boxes[i - 1].synced) i--;
+  return boxes.slice(i);
+}
+function parkRun(id, why) {
+  const s = sess(id), w = "⏭ waiting: " + why, messages = {};
+  for (const b of pendingTail(s)) if (!b.queued) messages[b.key] = { queued: true };
+  if (!/^⏭ waiting/.test(s.queueWait || "")) log(`${id} waits to fly: ${why}`);
+  if (s.queueWait !== w || Object.keys(messages).length) apply({ sessions: { [id]: { queueWait: w, messages } } });
+  return "queued";
+}
+function routeRun(id, text, onFail) {
   const s = sess(id);
+  const fail = (e) => { if (!s || s.queueWait !== "⏭ waiting: " + e) log(`run refused (${id}): ${e}`); return onFail(e); };
   if (!s) return fail("no such session");
   if (s.kind) return fail(s.kind === "note" ? "that's a 📝 note — nothing to fly" : "that's a " + s.kind + " tile — nothing to fly");
   if (s.running) return fail("already running");
   if (s.ctxTrimming) return fail("✂ trimming the context — a moment");
   if (typeof text === "string" && text.trim()) addBox(id, "user", text.trim().slice(0, 64 * 1024));
-  const host = hostSocket(s.host);
-  if (!host) return fail("no ground crew online for '" + (s.host || "?") + "'");
-  if (/^gpt-/.test(s.model || "") && !((doc[0].hosts || {})[s.host] || {}).codex)
-    return fail("the ground crew on " + s.host + " needs a restart to fly gpt models (codex)");
-  const boxes = orderedBoxes(sess(id));
-  // prompt = trailing contiguous unsynced user boxes
-  const promptBoxes = [];
-  for (let i = boxes.length - 1; i >= 0; i--) {
-    if (boxes[i].role === "user" && !boxes[i].synced) promptBoxes.unshift(boxes[i]);
-    else break;
-  }
+  const boxes = orderedBoxes(sess(id)), promptBoxes = pendingTail(sess(id));
   if (!promptBoxes.length) return fail("nothing new to say — add a user box first");
-  // per-airfield turn cap: UI override (hosts[h].turnCap) > daemon's env default
-  const hostInfo = (doc[0].hosts || {})[s.host] || {};
-  const cap = Math.max(1, Number(hostInfo.turnCap) || Number(hostInfo.maxTurns) || 2);
-  const flying = Object.values(doc[0].sessions || {}).filter((x) => x && x.host === s.host && x.running).length;
-  if (flying >= cap) return fail("airfield '" + s.host + "' at its turn cap (" + flying + "/" + cap + ") — raise it in ⚙ or wait");
+  const host = hostSocket(s.host), hostInfo = (doc[0].hosts || {})[s.host] || {};
+  if (!host) return (doc[0].hosts || {})[s.host] ? parkRun(id, s.host + " is offline") : fail("no ground crew online for '" + (s.host || "?") + "'");
+  if (/^gpt-/.test(s.model || "") && !hostInfo.codex)
+    return fail("the ground crew on " + s.host + " needs a restart to fly gpt models (codex)");
+  const { cap, flying } = turnsOn(s.host);
+  if (flying >= cap) return parkRun(id, `${s.host} is full (${flying} of ${cap} flying)`);
   const history = boxes.slice(0, boxes.length - promptBoxes.length)
     .filter((b) => b.role === "user" || b.role === "ai")
     .map((b) => ({ role: b.role, text: b.text || "" }));
@@ -438,7 +450,8 @@ function routeRun(id, text, fail) {
   // runId: this run's id — the crew echoes it (and the box keys) in run-done / run-busy, so a run-done
   // lands only its own run's boxes, even after the tower lost track of a turn (see run-done)
   const rid = crypto.randomBytes(6).toString("hex");
-  apply({ sessions: { [id]: { running: true, state: "processing", startedAt: Date.now(), lastError: null, lastToken,
+  const off = Object.fromEntries(promptBoxes.filter((b) => b.queued).map((b) => [b.key, { queued: null }]));   // not waiting any more
+  apply({ sessions: { [id]: { messages: off, running: true, state: "processing", startedAt: Date.now(), lastError: null, lastToken,
     ...(s.board || s.boardWas ? { boardWas: s.board || null } : {}),   // the page marks what this turn changes on it
     runBoxKeys: promptBoxes.map((b) => b.key), runId: rid, stopOnReturn: null, queueWait: null } } });
   recentSoon();   // (a turn of boxes typed earlier adds no box of its own)
@@ -452,8 +465,8 @@ function routeRun(id, text, fail) {
               claudeSessionId: s.claudeSessionId || null, sidHost: s.sidHost || null, sidRunner: s.sidRunner || null, dirty: !!s.dirty,
               forkNext: !!s.forkNext, token: Number(s.token) || null } }));
   } catch (_) {
-    apply({ sessions: { [id]: { running: false, state: "ready" } } });
-    return fail("host send failed");
+    apply({ sessions: { [id]: { running: false, state: "ready", runBoxKeys: null } } });
+    return parkRun(id, s.host + " dropped off");
   }
   return true;
 }
@@ -499,18 +512,23 @@ setTimeout(() => { if (!(doc[0].towerFeatures || {}).ctxtrim) apply({ towerFeatu
 
 // ⏭ the queue flies itself: after a clean landing, the trailing unsynced user
 // boxes (queued ones + anything ＋-stowed alongside) go out as the next turn.
-// A bounce (turn cap, airfield offline) parks it with s.queueWait; kickQueues
-// retries whenever a slot frees on that airfield or its ground crew reconnects.
+// A bounce (turn cap, airfield offline), of the queue or of any message you send, parks it with
+// s.queueWait; kickQueues retries, longest waiting first, whenever a slot frees on that airfield or its ground
+// crew reconnects, and every 15 s for the rest (the cap was raised, the plane moved to another machine).
 function autoRun(id) {
   const s = sess(id);
   if (!s || s.running) return;
-  const ok = routeRun(id, null, (error) => apply({ sessions: { [id]: { queueWait: "⏭ waiting: " + error } } }));
+  if (!pendingTail(s).length) { if (s.queueWait) apply({ sessions: { [id]: { queueWait: null } } }); return; }   // you deleted what was waiting
+  const ok = routeRun(id, null, (error) => { const w = "⏭ waiting: " + error; if (s.queueWait !== w) apply({ sessions: { [id]: { queueWait: w } } }); });
   if (ok === true) addBox(id, "tool", "⏭ queued message sent as the next turn", { synced: true, sys: true });
 }
 function kickQueues(hostName) {
-  for (const [id, s] of Object.entries(doc[0].sessions || {}))
-    if (s && s.host === hostName && !s.running && typeof s.queueWait === "string" && s.queueWait.startsWith("⏭ waiting")) autoRun(id);
+  const since = (s) => (pendingTail(s)[0] || {}).ts || 0;
+  Object.entries(doc[0].sessions || {})
+    .filter(([, s]) => s && (!hostName || s.host === hostName) && !s.running && typeof s.queueWait === "string" && s.queueWait.startsWith("⏭ waiting"))
+    .sort((a, b) => since(a[1]) - since(b[1])).forEach(([id]) => autoRun(id));
 }
+setInterval(() => kickQueues(), 15_000).unref();
 
 // ---------- plane images: ~/airport/icons/<id>.png, stamped on the plane as iconV ----------
 // POST /icon {pass, session, png: base64, meta?} — any PNG ≤ 1 MB (128×128 is
@@ -576,9 +594,7 @@ function routePump(id, fail) {
 function wakeBlocked(s, useGate) {
   if (s.running) return "flying";
   if (!hostSocket(s.host)) return "airfield '" + (s.host || "?") + "' offline";
-  const hostInfo = (doc[0].hosts || {})[s.host] || {};
-  const cap = Math.max(1, Number(hostInfo.turnCap) || Number(hostInfo.maxTurns) || 2);
-  const flying = Object.values(doc[0].sessions || {}).filter((x) => x && x.host === s.host && x.running).length;
+  const { cap, flying } = turnsOn(s.host);
   if (flying >= cap) return "airfield at its turn cap (" + flying + "/" + cap + ")";
   if (useGate) {
     const gate = Number(s.wakeGate) > 0 ? Number(s.wakeGate) : 0.8;
@@ -774,6 +790,14 @@ function emberTells(id, w) {
   log("ember " + id + " → tell " + owner);
   queueOrRun(owner, text, (error) => apply({ sessions: { [owner]: { queueWait: "⏭ waiting: " + error } } }));
 }
+// a turn asked for by a page: it hears when that was refused, or has to wait
+function fromPage(ws, id, go) {
+  const tell = (o) => { try { ws.send(JSON.stringify({ session: id, ...o })); } catch (_) {} };
+  const r = go((error) => tell({ type: "run-failed", error }));
+  if (r === "queued") tell({ type: "run-queued", ...ranOr(r, id) });
+}
+// what POST /run, /queue and /pump answer: {ok}, plus {queued, why} when it waits for its airfield
+const ranOr = (r, id) => r === "queued" ? { ok: true, queued: true, why: String((sess(String(id)) || {}).queueWait || "").replace(/^⏭ waiting: /, "") + "; it flies by itself as soon as it can" } : { ok: true };
 // a message for a plane: ⏭ queued if it's flying, flown now if not (shared by ember tells and POST /queue)
 function queueOrRun(id, text, fail) {
   const s = sess(id);
@@ -1531,18 +1555,18 @@ const handler = (req, res) => {
       }
       if (url.pathname === "/pump") {
         let failed = null;
-        routePump(String(j.id || ""), (e) => { failed = e; });
-        return failed ? json(res, 409, { ok: false, error: failed }) : json(res, 200, { ok: true });
+        const r = routePump(String(j.id || ""), (e) => { failed = e; });
+        return failed ? json(res, 409, { ok: false, error: failed }) : json(res, 200, ranOr(r, j.id));
       }
       if (url.pathname === "/run") {
         let failed = null;
         const r = routeRun(String(j.id || ""), j.text, (e) => { failed = e; });
-        return failed ? json(res, 409, { ok: false, error: failed }) : json(res, 200, { ok: true });
+        return failed ? json(res, 409, { ok: false, error: failed }) : json(res, 200, ranOr(r, j.id));
       }
       if (url.pathname === "/queue") {
         let failed = null;
-        queueOrRun(String(j.id || ""), j.text, (e) => { failed = e; });
-        return failed ? json(res, 409, { ok: false, error: failed }) : json(res, 200, { ok: true });
+        const r = queueOrRun(String(j.id || ""), j.text, (e) => { failed = e; });
+        return failed ? json(res, 409, { ok: false, error: failed }) : json(res, 200, ranOr(r, j.id));
       }
       if (url.pathname === "/hangar") {
         const err = hangarOp(j.op, j.ids);
@@ -1696,9 +1720,7 @@ wss.on("connection", (ws, req) => {
       const s = sess(m.session);
       if (!s) return;
       if (s.running) { addBox(m.session, "user", m.text.trim().slice(0, 64 * 1024), { queued: true }); return; }
-      routeRun(m.session, m.text, (error) => {
-        try { ws.send(JSON.stringify({ type: "run-failed", session: m.session, error })); } catch (_) {}
-      });
+      fromPage(ws, m.session, (fail) => routeRun(m.session, m.text, fail));
       return;
     }
     if (m.type === "ember" && ws._role === "browser" && typeof m.session === "string") {
@@ -1708,15 +1730,11 @@ wss.on("connection", (ws, req) => {
       return;
     }
     if (m.type === "pump" && ws._role === "browser" && typeof m.session === "string") {
-      routePump(m.session, (error) => {
-        try { ws.send(JSON.stringify({ type: "run-failed", session: m.session, error })); } catch (_) {}
-      });
+      fromPage(ws, m.session, (fail) => routePump(m.session, fail));
       return;
     }
     if (m.type === "run" && ws._role === "browser" && typeof m.session === "string") {
-      routeRun(m.session, m.text, (error) => {
-        try { ws.send(JSON.stringify({ type: "run-failed", session: m.session, error })); } catch (_) {}
-      });
+      fromPage(ws, m.session, (fail) => routeRun(m.session, m.text, fail));
       return;
     }
     if (m.type === "procs" && ws._role === "host") { relayProcs(ws._host, m.procs); return; }

@@ -382,7 +382,11 @@ gpt-5.6-sol, …) keeps flying on it.
 - **⏭ queue.** Typing while a plane is flying queues the message; it goes out
   as the next turn when the current one lands cleanly. A failed or ◼-stopped
   turn holds the queue until you ⚡. If the airfield is at its turn cap or
-  offline, the queue waits and flies when a slot frees.
+  offline, any message you send waits as ⏭ queued too, and flies by itself when
+  a slot frees or the machine is back (longest waiting first).
+- **✗ unsent.** A message sitting in an idle plane that nothing will send (the
+  turn before it failed or was stopped, or you ＋-stowed it) turns the whole
+  plane red, until you ⚡ it or delete it.
 - **⛽ pump planes** (`pumpText` in the flight plan). ⛽ resends the same
   message, first zapping the previous pump turn (✂ tail-trim when it can, so
   the cache stays warm). The transcript is always *base + one pump*: it never
@@ -661,7 +665,8 @@ ground crew get the full doc and every delta. Writers send
 Browsers: `run` / `queue` / `pump` / `interrupt` / `addbox` / `fs` / `term` / `ember` /
 `ctxtrim {op: plan|apply|undo, frac}` / `hangar {op: land|back|drop, ids}`.
 Daemons: `addbox` / `run-done` / `fs-res` / `ctxtrim-res`. HTTP (curl-able, all POSTs take
-`pass`): `POST /update`, `POST /run {id, text?}`, `POST /pump {id}`,
+`pass`): `POST /update`, `POST /run {id, text?}` (`{ok, queued, why}` = it waits for
+its airfield and flies by itself: don't send it again), `POST /pump {id}`,
 `POST /wake {id}`, `POST /queue {id, text}`, `POST /ember {id, action}`,
 `POST /hangar {op, ids}`, `POST /icon`, `POST /whisper`, `GET /dictate/vocab`, `POST /dictate/chunk`
 (audio → NDJSON, one line per engine), `POST /dictate/merge`; `GET /doc` (all of it;

@@ -89,7 +89,7 @@
     height:22px; padding:0 9px; border-radius:11px; background:#22365c; color:var(--ink); font-size:12px; font-weight:700; white-space:nowrap; pointer-events:none; max-width:86%; }
   .legend .nm{ overflow:hidden; text-overflow:ellipsis; }
   .legend .cnt{ font:11px ui-monospace,Menlo,monospace; display:flex; gap:6px; flex:0 0 auto; }
-  .legend .c-err{ color:#ff8f8f; } .legend .c-unread{ color:var(--ink); } .legend .c-run{ color:var(--run); } .legend .c-q{ color:var(--muted); }
+  .legend .c-err, .legend .c-unsent{ color:#ff8f8f; } .legend .c-unread{ color:var(--ink); } .legend .c-run{ color:var(--run); } .legend .c-q{ color:var(--muted); }
   .apron > .legend.bot{ top:auto; bottom:0; transform:translateY(54%); }
   .apron > .legend.rt{ left:auto; right:calc(var(--S)*.05); }
   .apron > .legend.lf{ left:6px; } .legend.lf button{ order:-1; }   /* maybe only its first 60px show: the ✕ goes there */
@@ -168,6 +168,13 @@
   .plane.ember:not(.ready):not(.bad){ --ring:conic-gradient(rgba(224,122,44,.42) calc(var(--e,0)*1turn),rgba(224,122,44,.14) 0); box-shadow:none; }
   .plane.ember.done:not(.ready):not(.bad){ --ring:rgba(79,227,168,.42); }
   .plane.hot:not(.ready){ --ring:conic-gradient(rgba(79,227,168,.12) calc((1 - var(--h,1))*1turn),rgba(79,227,168,.45) 0); box-shadow:none; }
+  /* ✗ unsent: a message of yours sits in it, and nothing will send it by itself (unsentIn). The whole plane goes red */
+  .plane.unsent{ --ring:#ff2f2f; background:linear-gradient(#a30d17,#a30d17) padding-box,var(--ring) border-box; box-shadow:0 0 calc(var(--S)*0.05) rgba(255,40,40,.85); animation:none; }
+  .plane.plane.plane.unsent > .emoji{ filter:none; }
+  .plane.plane.plane.unsent > .cap{ filter:none; } .plane.unsent .name{ color:#ff6b6b; font-weight:800; }
+  .plane.unsent > .emoji:has(> img.picon)::after, .plane.tar .m.st-unsent::after, #strip .sib.st-unsent::after{ content:""; position:absolute; inset:0; border-radius:inherit; background:rgba(232,12,24,.66); pointer-events:none; }
+  .plane.unsent > .emoji:has(> img.picon)::after{ border-radius:calc(var(--S)*0.0175); }
+  .plane.tar.unsent{ background:#101c33; border-color:#ff2f2f; }
   /* multi-select: drag on empty tarmac = rubber band; selected planes move as a group */
   .plane.sel{ outline:calc(var(--S)*0.004) solid var(--accent); outline-offset:calc(var(--S)*0.005); }
   .selbox{ position:absolute; display:none; border:1px dashed var(--accent); background:rgba(232,161,60,.08);
@@ -259,13 +266,14 @@
   /* ▦ a tarmac on the tarmac: its face is a tiny picture of the real thing, everything where it's parked, zoomed in
      as far as fits (tarZoom), each ringed by its state; ready ones are bright; the pips add up what's inside, however deep: ready top-right, failed top-left, queued bottom-right */
   .plane.tar{ background:#101c33; border:max(1.5px,calc(var(--S)*.004)) dashed #6d8cc4; border-radius:12%; }
-  .plane.tar.ready{ border-color:var(--ink); }
+  .plane.tar.ready:not(.unsent){ border-color:var(--ink); }
   .plane.tar .m{ position:absolute; box-sizing:border-box; width:calc(var(--m,20)*1cqw); height:calc(var(--m,20)*1cqw); transform:translate(-50%,-50%); display:grid; place-items:center; overflow:hidden;
     border:max(1.5px,1.8cqw) solid var(--c); border-radius:24%; background:var(--panel); font-size:calc(var(--m,20)*.55cqw); line-height:1; font-style:normal; pointer-events:none; }
   .plane.tar .m img, #strip .sib img, #ghosts .emoji img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:18%; }
   .plane.tar .m img ~ .g, #strip .sib img ~ .g, #ghosts .emoji img ~ .g{ display:none; }   /* the emoji is only for when there's no picture (a dimmed one would paint over it) */
-  .plane.tar .m:not(.ready) > *, #strip .sib:not(.ready) > *:not(i){ filter:brightness(var(--notready)); }
+  .plane.tar .m:not(.ready):not(.st-unsent) > *, #strip .sib:not(.ready):not(.st-unsent) > *:not(i){ filter:brightness(var(--notready)); }
   .plane.tar .m.sq{ border-style:dashed; border-color:#6d8cc4; background:#1a2b4d; } .plane.tar .m.sq.ready{ border-color:var(--ink); }
+  .st-unsent{ --c:#ff2f2f; } .plane.tar .m.st-unsent, #strip .sib.st-unsent{ background:#a30d17; }
   .st-run{ --c:var(--run); } .st-unread{ --c:var(--ink); } .st-err{ --c:var(--bad); } .st-wait{ --c:var(--muted); } .st-hot{ --c:rgba(79,227,168,.45); } .st-idle{ --c:#4a608a; }
   .pip{ position:absolute; z-index:4; box-sizing:border-box; height:max(15px,calc(var(--S)*.03)); min-width:max(15px,calc(var(--S)*.03)); padding:0 3px; border-radius:99px; border:1.5px solid var(--bg);
     display:grid; place-items:center; font:800 max(9px,calc(var(--S)*.0165))/1 -apple-system,system-ui,sans-serif; white-space:nowrap; pointer-events:none; }
@@ -277,6 +285,7 @@
      ring (thick, full white) and off amber (flying), so from afar it asks for nothing */
   .plane.opent:not(.sel){ outline:2px solid rgba(227,236,247,.42); outline-offset:3px; }
   .apron.psq{ display:flex; flex-direction:column; background:var(--panel); border-style:solid; border-color:#3a5384; touch-action:auto; }
+  .apron.psq.unsent{ border-color:#ff2f2f; box-shadow:0 0 0 3px rgba(255,40,40,.3); }
   .psq.off > *:not(.legend){ pointer-events:none; }
   .psq .sqr{ flex:1 1 0; min-height:0; overflow-y:auto; overflow-x:hidden; touch-action:pan-y; overscroll-behavior:contain; padding:18px 14px 8px; }
   .psq .sqtop{ flex:0 0 auto; display:flex; align-items:flex-start; justify-content:flex-end; }
@@ -806,10 +815,11 @@
   #runbtn{ flex:1.1; background:linear-gradient(180deg,#3a2c12 0%,#22190a 100%); border-color:var(--accent); }
   #runbtn.stop{ background:linear-gradient(180deg,#4a1a14 0%,#2a0e0a 100%); border-color:var(--bad); color:#ff9c8a; }
   #runbtn:disabled{ opacity:.4; }
+  #runbtn.unsent{ background:#c8141f; border-color:#ff5a5a; color:#fff; }
   #runbtn.queue{ background:linear-gradient(180deg,#2a2342 0%,#17122a 100%); border-color:var(--new); color:#d4bfff; }
   #stopbtn{ display:none; flex:.4; background:linear-gradient(180deg,#4a1a14 0%,#2a0e0a 100%); border-color:var(--bad); color:#ff9c8a; }
   #stopbtn.on{ display:block; }
-  .who .qd{ color:var(--new); }
+  .who .qd{ color:var(--new); } .who .uns{ color:#ff5a5a; font-weight:700; }
   .hintline{ color:var(--dim); font-size:10px; text-align:center; margin-top:6px; font-family:ui-monospace,Menlo,monospace; min-height:12px; }
   /* phones, cramped on purpose: row 1 = ‹ title · status · buttons; row 2 = the sub line
      (≤3 tiny lines) on the left, the dashboard (mem/swap stacked like the dials) on the right */
@@ -1295,6 +1305,7 @@ function connect(){
     }
     if (m.type === "auth-failed") { gated = true; try { ws.close(); } catch(_){} renderGate(); return; }
     if (m.type === "hangar-failed") { say("✗ " + m.error); if (m.op === "land") ws.close(); return; }   // (reconnecting gets the doc as it really is)
+    if (m.type === "run-queued") { hint("⏭ queued: " + m.why); render(); return; }
     if (m.type === "run-failed") { hint("✗ " + (m.error || "run failed")); render(); return; }
     if (m.type === "fs-res" || m.type === "ctxtrim-res") { const cb = fsReqs.get(m.reqId); fsReqs.delete(m.reqId); if (cb) cb(m); return; }
     if (m.type === "term-data") { if (term && m.termId === termId) term.write(m.data); return; }
@@ -1800,21 +1811,34 @@ const tarName = (f) => f ? sess(f).title || f : "airport";
 const nameOf = (id) => { const s = sess(id); return s.kind === "ember" ? tileTitle(id, s) : s.title || id; };
 const spot = (id) => { const s = sess(id); return [typeof s.x === "number" ? s.x : 0.5, typeof s.y === "number" ? s.y : 0.5]; };
 const queuedIn = (s) => s.kind ? 0 : Object.values(s.messages || {}).filter((b) => b && b.queued && !b.synced).length;
+// your messages sitting in an idle plane that nothing will send: not ⏭ waiting for a slot (the tower sends that), not
+// what the last turn carried (runBoxKeys), not an unsent briefing. Just sent or just landed: give the tower a moment
+const qWaits = (s) => /^⏭ waiting/.test(s.queueWait || "") ? s.queueWait.replace(/^⏭ waiting: /, "") : "";
+let unsentT = 0;
+function unsentIn(s){
+  if (s.kind || s.running || qWaits(s)) return 0;
+  const took = Array.isArray(s.runBoxKeys) ? s.runBoxKeys : [];
+  const u = Object.entries(s.messages || {}).filter(([k, b]) => b && b.role === "user" && !b.synced && !b.brief && !b.board && !took.includes(k));
+  if (!u.length) return 0;
+  const d = Date.now() - Math.max(s.lastRunEndedAt || 0, ...u.map(([, b]) => b.ts || 0));
+  if (d >= 0 && d < 2500) { if (!unsentT) unsentT = setTimeout(() => { unsentT = 0; render(); }, 2600); return 0; }
+  return u.length;
+}
 // the last turn failed (◼ by hand isn't a failure) and you haven't looked yet
 const failedNew = (s) => !s.kind && !s.running && !!s.lastError && !/^(interrupted|stopped)/.test(s.lastError) && !!isUnread(s);
 function stateOf(id){   // one word per tile, for the mini pictures and the sibling strip
   const s = sess(id);
   if (s.kind === "ember") { const st = emberStatus(s.em || {}); return ["failed", "stalled", "unreachable"].includes(st) ? "err" : isUnread(s) ? "unread" : ["running", "starting", "stopping"].includes(st) ? "run" : "idle"; }
-  return failedNew(s) ? "err" : isUnread(s) ? "unread" : s.running ? "run" : queuedIn(s) ? "wait" : !s.kind && isHot(s) ? "hot" : "idle";
+  return unsentIn(s) ? "unsent" : failedNew(s) ? "err" : isUnread(s) ? "unread" : s.running ? "run" : queuedIn(s) ? "wait" : !s.kind && isHot(s) ? "hot" : "idle";
 }
 function tally(f){
-  const c = { all: 0, err: 0, unread: 0, run: 0, q: 0 };
-  for (const id of allIn(f)) { const s = sess(id); c.all++; if (failedNew(s)) c.err++; else if (isUnread(s)) c.unread++; if (stateOf(id) === "run") c.run++; c.q += queuedIn(s); }
+  const c = { all: 0, unsent: 0, err: 0, unread: 0, run: 0, q: 0 };
+  for (const id of allIn(f)) { const s = sess(id); c.all++; if (unsentIn(s)) c.unsent++; if (failedNew(s)) c.err++; else if (isUnread(s)) c.unread++; if (stateOf(id) === "run") c.run++; c.q += queuedIn(s); }
   return c;
 }
 const isReady = (id) => isTar(id) ? allIn(id).some((k) => isUnread(sess(k))) : !!isUnread(sess(id));   // full brightness; a tarmac: something in it is
-const tallyWords = (f) => { const c = tally(f); return [c.all + (c.all === 1 ? " tile" : " tiles"), c.err && c.err + " failed", c.unread && c.unread + " ready", c.run && c.run + " flying", c.q && c.q + " queued"].filter(Boolean).join(" · "); };
-const tallyHTML = (f) => { const c = tally(f); return [["err", "!"], ["unread", "●"], ["run", "✈"], ["q", "⏭"]].filter(([k]) => c[k]).map(([k, g]) => `<span class="c-${k}">${g}${c[k]}</span>`).join(""); };
+const tallyWords = (f) => { const c = tally(f); return [c.all + (c.all === 1 ? " tile" : " tiles"), c.unsent && c.unsent + " unsent", c.err && c.err + " failed", c.unread && c.unread + " ready", c.run && c.run + " flying", c.q && c.q + " queued"].filter(Boolean).join(" · "); };
+const tallyHTML = (f) => { const c = tally(f); return [["unsent", "✗"], ["err", "!"], ["unread", "●"], ["run", "✈"], ["q", "⏭"]].filter(([k]) => c[k]).map(([k, g]) => `<span class="c-${k}">${g}${c[k]}</span>`).join(""); };
 const tileIcon = (id) => { const s = sess(id); return iconImg(id, s, "") + `<span class="g">${esc(s.kind === "note" ? s.emoji || "📝" : s.kind === "ember" ? s.emoji || (s.em || {}).emoji || "🔥" : emojiFor(id, s))}</span>`; };
 
 // after anything moves: keep the middle one in the middle, drop squares that aren't in line any more
@@ -1948,9 +1972,10 @@ function renderSquare(el, id, kb){   // kb: typing on a phone
   const mt = !me ? "" : me.text.trim().replace(PASTE_IMG_RE, "🖼"), mh = me$.classList.contains("open") ? mt : mt.replace(/\s+/g, " ").slice(0, 600);
   if (me$._txt !== mh) me$.textContent = me$._txt = mh;
   // one line, only while something's going on
-  const said = !!last && (!b || last.key > b.key), q = queuedIn(s);   // said: written to since that response
+  const said = !!last && (!b || last.key > b.key), q = queuedIn(s), un = unsentIn(s);   // said: written to since that response
+  el.classList.toggle("unsent", un > 0);
   const st = [s.running ? `<b>✈ ${fmtFly(Date.now() - (s.startedAt || Date.now()))}</b>` : s.lastError ? /^(interrupted|stopped)/.test(s.lastError) ? "<b>◼ stopped</b>" : `<b class="e">✗ ${esc(String(s.lastError).slice(0, 160))}</b>` : "",
-    q ? `⏭ ${q} queued` : ""].filter(Boolean).join(" · ");
+    un ? `<b class="e">✗ ${un > 1 ? un + " messages" : "message"} not sent: ⚡ sends ${un > 1 ? "them" : "it"}</b>` : q ? `⏭ ${q} queued${qWaits(s) ? " · " + esc(qWaits(s)) : ""}` : ""].filter(Boolean).join(" · ");
   const se = el.querySelector(".sqst");
   if (se._html !== st) { se._html = st; se.innerHTML = st; }
   const sig = fmt === "html" ? "html" + b.text : h;
@@ -2120,6 +2145,7 @@ function dressTile(el, id, s){
   el.classList.toggle("done", isEmber && emSt === "done");
   el.classList.toggle("running", !isTile && !!s.running);
   el.classList.toggle("hot", !isTile && !s.running && isHot(s));
+  el.classList.toggle("unsent", isT ? tally(id).unsent > 0 : unsentIn(s) > 0);
   el.classList.toggle("offline", !isTile && (s.state === "offline" || !hostUp(s.host)));
   el.classList.toggle("ready", isReady(id));
   el.classList.toggle("sel", selected.has(id));
@@ -2153,7 +2179,7 @@ function dressTile(el, id, s){
     const off = !hostUp(s.host);
     const meta = s.running ? "✈ " + fmtFly(Date.now() - (s.startedAt || Date.now()))
       : s.lastRunEndedAt ? ago(s.lastRunEndedAt) : "new";
-    const qn = queuedIn(s), bad = failedNew(s);
+    const qn = queuedIn(s), bad = failedNew(s), un = unsentIn(s);
     // the tile shows only the picture/emoji + name — the ring carries time/progress, and the
     // details (host, token, tokens, age) live in the tooltip
     const tk = isNote ? 0 : Number(s.lastToken) || Number(s.token) || 0, pin = Number(s.token) || 0;
@@ -2162,7 +2188,7 @@ function dressTile(el, id, s){
       ? ["ember", emSt, em.total ? (em.done || 0) + "/" + em.total : em.done || "", em.ended ? ago(em.ended) : "", em.msg || ""]
       : isNote ? ["note", s.editedAt ? ago(s.editedAt) : "new"]
       : [s.host || "?", off ? "host down" : s.state === "offline" ? "offline" : "", tokTxt, s.running ? "" : fmtTok(s.totalTokens), meta, !s.running && isHot(s) ? "hot" : "",
-         qn ? `⏭${qn} queued` : "", bad ? "failed: " + String(s.lastError).slice(0, 120) : isUnread(s) ? "ready" : "",
+         un ? "your message wasn't sent: open it and press ⚡" : qn ? `⏭${qn} queued${qWaits(s) ? " (" + qWaits(s) + ")" : ""}` : "", bad ? "failed: " + String(s.lastError).slice(0, 120) : isUnread(s) ? "ready" : "",
          wake === "wait" ? String(s.wakeWait) : wake === "due" ? `⏰ wake due (every ${wEvery}m)`
          : wake ? `⏰ every ${wEvery}m · next in ${fmtWake(wLeft)}` : ""]).filter(Boolean).join(" · ");
     html = `
@@ -3035,7 +3061,7 @@ function turnHtml(b, i, len){
   return `
   <div class="turn ${cls2}${b.err ? " err" : ""}${aside}">
     <div class="row1">
-      <span class="who" data-tgl="${b.key}">${b.pump ? `<span class="pm">⛽</span> ` : ""}${WHO[b.role] || b.role}${b.synced ? "" : b.queued ? ` <span class="qd" title="${esc(qWait() || "goes out as the next turn when the current one lands")}">·⏭ queued${qWait() ? (qWait().startsWith("held") ? " (held)" : " (waiting)") : ""}</span>` : " ·pending"}</span>
+      <span class="who" data-tgl="${b.key}">${b.pump ? `<span class="pm">⛽</span> ` : ""}${WHO[b.role] || b.role}${b.synced ? "" : b.queued ? ` <span class="qd" title="${esc(qWait() || "goes out as the next turn when the current one lands")}">·⏭ queued${qWait() ? (qWait().startsWith("held") ? " (held)" : " (waiting)") : ""}</span>` : unsentIn(sess(view)) ? ` <span class="uns" title="⚡ sends it">·✗ not sent</span>` : " ·pending"}</span>
       <span class="when" data-tgl="${b.key}" title="${b.ts ? esc(new Date(b.ts).toLocaleString()) : ""}">${fmtT(b.ts)}</span>${b.trimmed ? `<span class="trm" title="auto-trim cut this from the plane's real context; the box still shows what it was">${esc(b.trimmed)}</span>` : ""}
       <span class="grow"></span>
       <button class="bbtn${forced ? " forced" : ""}" data-fmt="${b.key}">${fmt}</button>
@@ -3306,7 +3332,7 @@ async function mountNote(s){
 // reloads even on reparenting, so stability beats any vdom here).
 const qWait = () => (sess(view) || {}).queueWait || "";
 function boxSig(b, i, len){
-  return JSON.stringify([b.role, b.text, b.ts, !!b.synced, !!b.queued, b.queued && !b.synced ? qWait() : "", !!b.err, !!b.sys, !!b.brief, b.stats || null, b.depth || 0,
+  return JSON.stringify([b.role, b.text, b.ts, !!b.synced, !!b.queued, b.synced ? "" : b.queued ? qWait() : b.role === "user" && unsentIn(sess(view)) > 0, !!b.err, !!b.sys, !!b.brief, b.stats || null, b.depth || 0,
     boxCollapsed(b, i, len), editing === b.key, confirming === b.key, fmtOverride[view + ":" + b.key] || null, b.trimmed || null]);
 }
 // a ▸ Write/Edit tool box → {rel, kind} when its file sits under the plane's cwd (file_path leads the JSON,
@@ -3691,6 +3717,7 @@ setInterval(() => {
   const rb = $("runbtn");
   if (s.running && !rb.classList.contains("queue")) { rb.classList.add("queue"); rb.textContent = "⏭ queue"; }
   if (!s.running && rb.classList.contains("queue")) { rb.classList.remove("queue"); rb.textContent = "⚡ run"; }
+  rb.classList.toggle("unsent", unsentIn(s) > 0);
   $("stopbtn").classList.toggle("on", !!s.running);
   $("pumpbtn").classList.toggle("on", !s.running && !!(s.pumpText && String(s.pumpText).trim()));
 }, 300);
