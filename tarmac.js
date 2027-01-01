@@ -17,6 +17,9 @@
 //   node ~/airport/tarmac.js usage                  5h / 7d use per account
 //   node ~/airport/tarmac.js recent [n]             the last n prompts across every plane, with the first line of each reply
 //   node ~/airport/tarmac.js queue <id> <text…>     ⏭ queue a message if it's flying, else fly it now
+//   node ~/airport/tarmac.js board <id> [write|add|tick|untick|edit|clear] …
+//                                                   📋 a plane's board: the pane that stays in view beside its chat
+//                                                   (no words after the id: print it, and how to change it)
 //   node ~/airport/tarmac.js ember <tile> <url> [--owner PLANE] [--title T] [--emoji E]
 //                                                   put an ember (github.com/dglittle/ember) on the tarmac;
 //                                                   its new `tell` messages go to --owner as user turns
@@ -85,7 +88,70 @@ function parkNew(ss, parent, want, patch) {
 // the address a phone should open: AIRPORT_PUBLIC_URL, else the crew's AIRPORT_SERVER (wss→https), else BASE
 const PUBLIC = conf("AIRPORT_PUBLIC_URL", "") || conf("AIRPORT_SERVER", "").replace(/^ws/, "http") || BASE;
 
+// ---- 📋 the board: s.board = markdown, s.boardBy = who changed it last ("plane" | "user"), s.boardTold = when the plane
+// last saw it. Every command prints the result, so the plane always knows what's on it ----
+const BOARD_HELP = `How (B="node ~/airport/tarmac.js board <your plane id>"):
+  $B write <<'EOF' … EOF      the whole board, from stdin (markdown; first line "# a title"; "- [ ] …" = a box to tick)
+  $B add 'text'               one more line, after the last item (starts as "- [ ]" if the board has boxes)
+  $B tick 2 · $B untick 2     a box, by its number from the top or by some of its words
+  $B edit 'old' 'new'         replace words that are on it once ('' removes them, and the line if nothing's left)
+  $B clear                    wipe it`;
+const BOARD_MAX = 6000, BOX = /^(\s*(?:[-*+]|\d+[.)]) +)\[([ xX])\](?= +\S)/, ITEM = /^\s*(?:[-*+]|\d+[.)]) +\S/;
+function boardBoxes(lines) { let code = false; return lines.map((l, i) => { if (/^\s*```/.test(l)) code = !code; return !code && BOX.test(l) ? i : -1; }).filter((i) => i >= 0); }
+const boardShow = (b) => { if (!b) return "(the board is empty)"; const l = b.split("\n"), x = boardBoxes(l), done = x.filter((i) => !/\[ \]/.test(BOX.exec(l[i])[0])).length;
+  return "----\n" + b + "\n----" + (x.length ? `\n${done} of ${x.length} ticked` : ""); };
+async function board(id, [op, ...a]) {
+  const s = ((await getDoc(id)).sessions || {})[id];
+  if (!s || s.kind) throw new Error("no plane " + id);
+  const now = s.board || "", lines = now.split("\n"), x = boardBoxes(lines);
+  const unseen = s.boardBy === "user" && (s.boardAt || 0) > (s.boardTold || 0);   // changed in the page, and the plane doesn't know yet
+  const put = async (p) => { const j = await post("/update", { patch: { sessions: { [id]: p } } }); if (!j.ok) throw new Error(j.error || "the tower said no"); };
+  if (!op) {
+    if (unseen) await put({ boardTold: s.boardAt });
+    return console.log(boardShow(now) + (s.boardAt ? `\nlast changed ${ago(s.boardAt)} ago by ${s.boardBy === "user" ? "the user" : "the plane"}` : "") + "\n\n" + BOARD_HELP);
+  }
+  const find = (w) => {
+    const hit = /^\d+$/.test(w) ? [x[w - 1]].filter((i) => i != null) : x.filter((i) => lines[i].toLowerCase().includes(w.toLowerCase()));
+    if (hit.length !== 1) throw new Error(`${hit.length ? hit.length + " boxes match" : "no box matches"} "${w}"; nothing changed. The board:\n${boardShow(now)}`);
+    return hit[0];
+  };
+  let next;
+  if (op === "write") {
+    next = (a.length ? a.join(" ") : process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8")).replace(/\s+$/, "").replace(/^\s*\n/, "");
+    if (!next) throw new Error("nothing to write (give it on stdin; `clear` wipes the board)");
+    if (unseen) {   // don't write over a change the plane hasn't seen
+      await put({ boardTold: s.boardAt });
+      throw new Error(`not written: the user ${now ? "changed" : "wiped"} the board since you last saw it. This is how it is now; write again, with that in it:\n${boardShow(now)}`);
+    }
+  } else if (op === "add") {
+    const text = a.join(" ").trim(); if (!text) throw new Error("add what?");
+    const last = lines.reduce((m, l, i) => (ITEM.test(l) ? i : m), -1);
+    const line = ITEM.test(text) || /^#/.test(text) ? text : (x.length ? "- [ ] " : "- ") + text;
+    if (!now) next = line; else { lines.splice((last < 0 ? lines.length - 1 : last) + 1, 0, line); next = lines.join("\n"); }
+  } else if (op === "tick" || op === "untick") {
+    if (!a.length) throw new Error(op + " which box?");
+    for (const i of (a.every((w) => /^\d+$/.test(w)) ? a : [a.join(" ")]).map(find)) lines[i] = lines[i].replace(BOX, `$1[${op === "tick" ? "x" : " "}]`);
+    next = lines.join("\n");
+  } else if (op === "edit") {
+    const [o, n] = a, c = o ? now.split(o).length - 1 : 0;
+    if (!o || n == null || a.length > 2) throw new Error("usage: board <id> edit 'old' 'new'");
+    if (c !== 1) throw new Error(`"${o}" is on the board ${c} times; nothing changed. The board:\n${boardShow(now)}`);
+    const at = now.indexOf(o), from = now.lastIndexOf("\n", at - 1) + 1, head = now.slice(0, at) + n, rest = now.slice(at + o.length), end = rest.indexOf("\n");
+    const line = head.slice(from) + (end < 0 ? rest : rest.slice(0, end));
+    next = !n && !line.replace(/^\s*([-*+]|\d+[.)])?\s*(\[[ xX]\])?/, "").trim() ? (now.slice(0, from) + (end < 0 ? "" : rest.slice(end + 1))).replace(/\n$/, "") : head + rest;
+  } else if (op === "clear") next = "";
+  else throw new Error(`board: what's "${op}"?\n` + BOARD_HELP);
+  if (next.length > BOARD_MAX) throw new Error(`not written: ${next.length} characters is a document, not a board (at most ${BOARD_MAX}; best under 1000). Put it in a file and keep the gist here`);
+  const at = Date.now();
+  await put({ board: next || null, boardAt: at, boardBy: "plane", boardTold: at });
+  console.log("on the board now (in view, so no need to repeat it in your reply):\n" + boardShow(next) + (next.length > 1200 ? `\n${next.length} characters: more than a phone shows without scrolling. Can it be shorter?` : ""));
+}
+
 (async () => {
+  if (cmd === "board") {
+    if (!id) return console.log(BOARD_HELP);
+    return board(id, rest);
+  }
   if (cmd === "pair") {
     const j = await post("/pair/new", { name: [id, ...rest].join(" ") || undefined });
     if (!j.ok) throw new Error(j.error || "the tower said no (old tower? bad pass?)");
@@ -190,6 +256,6 @@ const PUBLIC = conf("AIRPORT_PUBLIC_URL", "") || conf("AIRPORT_SERVER", "").repl
     let c = null; try { c = JSON.parse(d.codexUsage || "null"); } catch (_) {}
     if (c && c.windows) console.log(`gpt (OpenAI${c.plan ? ", " + c.plan : ""}): ${c.windows.map((w) => (w.min <= 300 ? "5h" : w.min >= 10080 ? "7d" : Math.round(w.min / 60) + "h") + " " + Math.round(w.used) + "%").join(" · ")} · as of the last codex run, ${ago(c.at)} ago`);
   } else {
-    console.log(fs.readFileSync(__filename, "utf8").split("\n").filter((l) => l.startsWith("//")).slice(0, 24).join("\n"));
+    console.log(fs.readFileSync(__filename, "utf8").split("\n").filter((l) => l.startsWith("//")).slice(0, 27).join("\n"));
   }
 })().catch((e) => { console.error("tarmac: " + e.message); process.exit(2); });

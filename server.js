@@ -385,6 +385,20 @@ function trimNote(m) {
 const termOwners = new Map(); // termId -> {ws (browser), hostName}
 
 // ---------- run routing (the ⚡): tower builds a self-contained command ----------
+// ---------- 📋 the board: a pane beside the chat that stays put while the replies go by ----------
+// s.board = its markdown. The plane writes it with `tarmac.js board` (boardBy "plane"); the user ticks, edits, wipes or
+// pins a reply to it in the page (boardBy "user"). The plane knows what it wrote itself, so it's only told when the user
+// changed the board since (boardAt > boardTold), or when its transcript lost the board (rebuilt, trimmed, moved).
+// That note is a user box of its own, AFTER the message it rides with: a zap of that turn then finds its exact prompt.
+function boardNote(s) {
+  const edited = s.boardBy === "user" && (s.boardAt || 0) > (s.boardTold || 0);
+  const moved = s.claudeSessionId && (s.sidHost !== s.host || (s.sidRunner === "codex") !== /^gpt-/.test(s.model || ""));
+  if (!edited && !(s.board && (s.dirty || (s.trim && s.trim.text) || moved))) return null;
+  const who = doc[0].owner || "the user";
+  return (edited ? `📋 (from airport) ${who} ${s.board ? "changed" : "wiped"} the board since you last saw it.` : "📋 (from airport) A reminder of the board beside this chat.")
+    + (s.board ? ` It now reads:\n\n<board>\n${s.board}\n</board>\n\n${who} has it in view, so there's no need to repeat it in your reply.` : " It's empty now.")
+    + ` You can change it: \`node ~/airport/tarmac.js board\` prints how.`;
+}
 function routeRun(id, text, fail) {
   const s = sess(id);
   if (!s) return fail("no such session");
@@ -409,10 +423,12 @@ function routeRun(id, text, fail) {
   const cap = Math.max(1, Number(hostInfo.turnCap) || Number(hostInfo.maxTurns) || 2);
   const flying = Object.values(doc[0].sessions || {}).filter((x) => x && x.host === s.host && x.running).length;
   if (flying >= cap) return fail("airfield '" + s.host + "' at its turn cap (" + flying + "/" + cap + ") — raise it in ⚙ or wait");
-  const prompt = promptBoxes.map((b) => b.text).join("\n\n");
   const history = boxes.slice(0, boxes.length - promptBoxes.length)
     .filter((b) => b.role === "user" || b.role === "ai")
     .map((b) => ({ role: b.role, text: b.text || "" }));
+  const note = boardNote(s);
+  if (note) promptBoxes.push({ key: addBox(id, "user", note, { board: true }, { boardTold: Date.now() }), text: note });
+  const prompt = promptBoxes.map((b) => b.text).join("\n\n");
   // lastToken = the account this turn flies on: the plane's pin, else the airfield's
   // sticky index (best guess at launch; run-done reports the real one, e.g. after failover)
   const nTok = Number(hostInfo.tokens) || 0, pin = Number(s.token) || 0;
@@ -423,6 +439,7 @@ function routeRun(id, text, fail) {
   // lands only its own run's boxes, even after the tower lost track of a turn (see run-done)
   const rid = crypto.randomBytes(6).toString("hex");
   apply({ sessions: { [id]: { running: true, state: "processing", startedAt: Date.now(), lastError: null, lastToken,
+    ...(s.board || s.boardWas ? { boardWas: s.board || null } : {}),   // the page marks what this turn changes on it
     runBoxKeys: promptBoxes.map((b) => b.key), runId: rid, stopOnReturn: null, queueWait: null } } });
   recentSoon();   // (a turn of boxes typed earlier adds no box of its own)
   setTimeout(() => pushMem(), 3000); // the new claude process shows up on the meter
@@ -444,8 +461,8 @@ function routeRun(id, text, fail) {
 // ---------- 🕘 recent prompts: what was asked lately, across every plane ----------
 // doc.recent = the last RECENT_MAX prompts, newest first: [{id, title, ts, text, reply, gone?}]. A prompt is a run of
 // user boxes next to each other (as one turn carries them); `reply` is the first line of the last ai box that
-// follows it (null while its turn flies). Not prompts: ⏰ timer wakes, ⛽ pump messages, 🧭 briefings, 🔥 ember
-// tells. It is rebuilt from the planes' boxes whenever a user box is added or a turn starts or lands; a prompt whose plane was removed
+// follows it (null while its turn flies). Not prompts: ⏰ timer wakes, ⛽ pump messages, 🧭 briefings, 📋 board notes,
+// 🔥 ember tells. It is rebuilt from the planes' boxes whenever a user box is added or a turn starts or lands; a prompt whose plane was removed
 // since stays on the list (gone: true) until newer ones push it off. A ⚡ quick plane's file gets it as {recent}.
 const RECENT_MAX = 20, RECENT_TEXT = 300, RECENT_REPLY = 240;
 const clip = (t, n) => { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
@@ -453,7 +470,7 @@ function recentOf(id, s) {
   const out = []; let cur = null, prev = null;
   for (const b of orderedBoxes(s)) {
     if (b.role === "user") {
-      const auto = b.pump || b.brief || /^🔥 ember /.test(b.text || "") ||
+      const auto = b.pump || b.brief || b.board || /^🔥 ember /.test(b.text || "") ||
         (prev && prev.role === "tool" && prev.sys && /^⏰ timer wake/.test(prev.text || ""));
       if (auto) cur = null;
       else if (cur && prev && prev.role === "user") cur.text += "\n" + (b.text || "");

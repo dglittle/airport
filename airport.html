@@ -279,9 +279,10 @@
   .apron.psq{ display:flex; flex-direction:column; background:var(--panel); border-style:solid; border-color:#3a5384; touch-action:auto; }
   .psq.off > *:not(.legend){ pointer-events:none; }
   .psq .sqr{ flex:1 1 0; min-height:0; overflow-y:auto; overflow-x:hidden; touch-action:pan-y; overscroll-behavior:contain; padding:18px 14px 8px; }
-  .psq .sqme{ flex:0 0 auto; margin:15px 14px 0; font-size:11px; line-height:1.35; color:var(--muted); opacity:.85; overflow-wrap:anywhere; cursor:pointer; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
-  .psq.big .sqme{ font-size:12.5px; } .psq .sqme:empty{ display:none; } .psq .sqme:not(:empty) + .sqr{ padding-top:8px; }
-  .psq .sqme.open{ display:block; white-space:pre-wrap; max-height:45%; overflow-y:auto; touch-action:pan-y; overscroll-behavior:contain; opacity:1; }
+  .psq .sqtop{ flex:0 0 auto; display:flex; align-items:flex-start; }
+  .psq .sqme{ flex:1 1 0; min-width:0; margin:15px 14px 0; font-size:11px; line-height:1.35; color:var(--muted); opacity:.85; overflow-wrap:anywhere; cursor:pointer; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+  .psq.big .sqme{ font-size:12.5px; } .psq .sqme:empty{ display:none; } .psq .sqtop:has(.sqme:not(:empty)) + .sqr{ padding-top:8px; }
+  .psq .sqme.open{ display:block; white-space:pre-wrap; max-height:calc(var(--S)*.45); overflow-y:auto; touch-action:pan-y; overscroll-behavior:contain; opacity:1; }
   .psq .sqr.old{ opacity:.5; }   /* you've written since: this one is the answer before that */
   .psq .sqr.more{ -webkit-mask-image:linear-gradient(#000 calc(100% - 34px),transparent); mask-image:linear-gradient(#000 calc(100% - 34px),transparent); }
   .psq .sqr:has(.htmlframe){ padding:14px 8px 6px; } .psq .htmlframe{ height:100%; margin:0; display:block; } .psq .sqr .text:has(.htmlframe){ height:100%; }
@@ -293,6 +294,29 @@
   .psq .sqfull{ position:absolute; z-index:6; top:0; right:calc(var(--S)*.05 + 30px); transform:translateY(-54%); height:22px; padding:0 9px; border:0; border-radius:11px; background:#22365c; color:var(--ink);
     font:700 12px -apple-system,system-ui,sans-serif; cursor:pointer; -webkit-tap-highlight-color:transparent; }
   .psq .sqfull::after{ content:""; position:absolute; inset:-12px -4px -12px -10px; } .psq.off .sqfull, .psq.off .sqx{ display:none; }
+  /* 📋 the board: what stays in view while the replies go by. In a square it's a strip on top (a tap flips the square over to it),
+     or, with room beside the square, a panel of its own there; on the full page it's above the feed */
+  .bstrip{ display:none; flex:0 0 auto; align-items:stretch; margin:14px 10px 0; border:1px solid #3a5384; border-radius:10px; background:var(--panel2); overflow:hidden; }
+  .bstrip.on{ display:flex; } .bstrip.on + .sqtop .sqme{ margin-top:8px; }
+  .bstrip button, .bhead button{ border:0; background:none; color:var(--ink); font:600 13px -apple-system,system-ui,sans-serif; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .bstrip .bgo{ flex:1 1 0; min-width:0; min-height:38px; padding:0 11px; display:flex; align-items:center; gap:7px; text-align:left; }
+  .bstrip .bgo span{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .bstrip small, .bhead small{ flex:none; font-weight:400; font-size:12px; color:var(--muted); }
+  .bstrip .bed, .bhead .bed{ flex:none; min-width:42px; color:var(--muted); }
+  .bstrip .bnew{ color:var(--accent); }
+  .chg{ display:inline-block; flex:none; width:7px; height:7px; margin-left:6px; border-radius:50%; background:var(--accent); vertical-align:middle; } .bstrip .chg{ margin-left:0; }
+  .bpane{ display:none; min-height:0; overflow-y:auto; overflow-x:hidden; touch-action:pan-y; overscroll-behavior:contain; padding:10px 14px; }
+  .bpane .text{ font-size:15px; line-height:1.42; overflow-wrap:anywhere; } .bpane .text > :first-child{ margin-top:0; }
+  .bpane .text li:has(> .bbox){ list-style:none; margin-left:-1.4em; padding-left:28px; position:relative; } .bpane .text li.dn{ color:var(--muted); }
+  .bpane .bbox{ position:absolute; left:0; top:.1em; width:19px; height:19px; padding:0; border:1.5px solid #6d8cc4; border-radius:6px; background:none; color:#14203a; font:800 13px/1 -apple-system,system-ui,sans-serif; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .bpane .bbox::after{ content:""; position:absolute; inset:-5px -9px -5px -8px; } .bpane .bbox.on{ background:var(--hot); border-color:var(--hot); }
+  .bpane .bsay{ margin-top:10px; font-size:12px; color:var(--muted); }
+  .bhead{ display:none; align-items:center; gap:8px; margin:-4px -8px 4px 0; font:600 13px -apple-system,system-ui,sans-serif; color:var(--muted); } .bhead small{ flex:1; } .bhead .bed{ min-height:34px; }
+  .psq.flip .sqtop, .psq.flip .sqr{ display:none; } .psq.flip .bpane{ display:block; flex:1 1 0; }
+  .psq.beside .bstrip{ display:none; } .psq.beside .bpane{ display:block; position:absolute; left:calc(100% + 14px); top:0; width:var(--bw); max-height:100%; border:1px solid #3a5384; border-radius:16px; background:var(--panel); } .psq.beside .bhead{ display:flex; }
+  .sqpin{ display:none; flex:none; margin:8px 6px 0 -8px; width:36px; height:32px; padding:0; border:0; background:none; font-size:14px; opacity:.45; filter:grayscale(1); cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .sqpin.on{ display:block; } .sqpin:hover{ opacity:1; filter:none; } .bstrip.on + .sqtop .sqpin{ margin-top:1px; }
+  #fboard{ display:none; flex:0 0 auto; } #fboard.on:has(~ #feed.on){ display:block; border-bottom:1px solid var(--rule); }
+  #fboard .bstrip{ margin:8px 12px; } #fboard.open .bpane{ display:block; max-height:38vh; padding-top:2px; }
   /* 🛬 land it: ✕, a tap turns that into a ?, a tap on the ? lands it */
   .psq .sqx{ position:absolute; z-index:6; top:0; right:calc(var(--S)*.05); transform:translateY(-54%); width:22px; height:22px; padding:0; border:0; border-radius:50%; background:#22365c; color:var(--ink);
     font:700 12px -apple-system,system-ui,sans-serif; cursor:pointer; -webkit-tap-highlight-color:transparent; transition:background .22s,color .22s,scale .22s; }
@@ -960,6 +984,7 @@
       <div id="termwrap"><div id="termhost"></div></div>
       <div id="notewrap"><div id="notehead"></div><div id="notehost"></div></div>
       <div id="emberwrap"><div id="emberhead"></div><iframe id="emberframe" referrerpolicy="no-referrer"></iframe></div>
+      <div id="fboard"><div class="bstrip on"></div><div class="bpane"></div></div>
       <div id="feed"></div>
       <div id="jumps"><button id="fold" title="fold / unfold everything">⊟</button><button id="jumptop" title="to the top">↑</button><button id="jumpbot" title="to the bottom">↓</button></div>
       <footer id="composer">
@@ -1832,6 +1857,76 @@ function sqSwitch(id, restore){
   }
   if (Object.keys(mp).length) patch({ sessions: mp });
 }
+// ---- 📋 the board: a plane's pane that stays put while its replies go by (a whiteboard beside the talk). s.board is its
+// markdown. The plane writes it (tarmac.js board); you tick, edit or wipe it here, or 📌 a reply onto it, and the tower
+// tells the plane with your next message (server.js boardNote). s.boardWas = the board when its last turn took off: the
+// lines that differ get a dot.
+const BTASK = /^(\s*(?:[-*+]|\d+[.)]) +)\[([ xX])\](?= +\S)/;
+const sqFlip = {}, pgBoard = {};   // plane → its square is flipped to the board (= the reply that was under it) · open on the full page
+function boardTasks(t){   // the lines with a box, as mdHtml will draw them (not inside ``` code)
+  let code = false;
+  return t.split("\n").map((l, i) => { if (/^\s*```/.test(l)) code = !code; const m = !code && BTASK.exec(l); return m ? { i, done: m[2] !== " " } : null; }).filter(Boolean);
+}
+function boardDots(s){   // the board with \uE000 at the end of each line its last turn changed
+  const was = new Set(String(s.boardWas || "").split("\n")); let code = false;
+  if (!s.boardWas || s.boardBy !== "plane") return s.board;
+  return s.board.split("\n").map((l) => { if (/^\s*```/.test(l)) { code = !code; return l; } return code || was.has(l) || !/[\p{L}\p{N}]/u.test(l) ? l : l.replace(/(\|?\s*)$/, "\uE000$1"); }).join("\n");
+}
+function boardInfo(s){
+  const t = boardTasks(s.board), line = s.board.split("\n").find((l) => l.trim()) || "";
+  return { title: line.replace(/^\s*(#+|>|[-*+]|\d+[.)])\s+/, "").replace(/^\[[ xX]\]\s+/, "").replace(/\*\*|`/g, "").trim() || "board",
+    meta: [t.length ? t.filter((x) => x.done).length + "/" + t.length : "", s.boardAt ? ago(s.boardAt) : ""].filter(Boolean).join(" · "),
+    changed: s.boardBy === "plane" && (s.boardWas || null) !== s.board && (s.boardAt || 0) >= (s.startedAt || 0) };
+}
+function paintBoard(strip, pane, id, open, fresh){   // open: the pane shows under this strip · fresh: a reply came in behind it
+  const s = sess(id), b = boardInfo(s), ed = `<button class="bed" data-board="edit" aria-label="edit the board" title="edit or wipe the board">✎</button>`, sq = !!strip.closest(".psq");
+  const sh = (open && sq ? `<button class="bgo${fresh ? " bnew" : ""}" data-board="flip"><span>‹ ${fresh ? "a new reply" : "the reply"}</span><small>📋 ${esc(b.meta)}</small></button>`
+    : `<button class="bgo" data-board="flip" title="the board: what stays in view while you talk">${sq ? "" : open ? "▾ " : "▸ "}📋 <span>${esc(b.title)}</span><small>${esc(b.meta)}</small>${b.changed ? `<i class="chg"></i>` : ""}</button>`) + (open ? ed : "");
+  if (strip._html !== sh) { strip._html = sh; strip.innerHTML = sh; }
+  let n = 0;
+  const yours = s.boardBy === "user" && (s.boardAt || 0) > (s.boardTold || 0);
+  const ph = `<div class="bhead">📋 board<small>${esc(b.meta)}</small>${ed}</div><div class="text md">` + mdHtml(boardDots(s)).replace(/<li>\[([ xX])\] +/g, (_, c) => `<li${c === " " ? "" : ` class="dn"`}><button class="bbox${c === " " ? "" : " on"}" data-board="tick" data-n="${n++}" aria-label="${c === " " ? "tick" : "untick"}">${c === " " ? "" : "✓"}</button>`)
+    .replace(/\uE000/g, `<i class="chg" title="changed in its last turn"></i>`) + `</div>` + (yours ? `<div class="bsay">Your change goes along with your next message.</div>` : "");
+  if (pane._html !== ph) { const top = pane._id === id ? pane.scrollTop : 0; pane._html = ph; pane._id = id; pane.innerHTML = ph; pane.scrollTop = top; }
+}
+function setBoard(id, text, msg){   // your change: the plane hears of it with your next message
+  const s = sess(id), was = {}, told = s.boardTold;
+  for (const k of ["board", "boardAt", "boardBy", "boardWas"]) was[k] = s[k] ?? null;
+  const t = text.replace(/\s+$/, "") || null;
+  patch({ sessions: { [id]: { board: t, boardAt: Date.now(), boardBy: "user", boardWas: t } } });
+  if (msg) say(msg, () => sessions()[id] && patch({ sessions: { [id]: sess(id).boardTold === told ? was : { ...was, boardAt: Date.now(), boardBy: "user" } } }));
+}
+function boardSheet(id){
+  let base = sess(id).board || "";
+  sheet(`<h3>📋 the board</h3><textarea id="b-text" style="font-size:16px;height:min(46vh,420px)" spellcheck="false"></textarea>
+    <div class="hint" id="b-err">"- [ ] …" makes a box to tick</div>
+    <div class="btns"><button data-x>cancel</button><button class="danger" id="b-wipe">wipe</button><button class="go" id="b-save">save</button></div>`, (ov) => {
+    const ta = ov.querySelector("#b-text"); ta.value = base;
+    ov.querySelector("#b-wipe").addEventListener("click", () => { ov.remove(); setBoard(id, "", "The board is wiped"); });
+    ov.querySelector("#b-save").addEventListener("click", () => {
+      const now = sess(id).board || "";
+      if (now !== base) { base = now; ov.querySelector("#b-err").textContent = "The plane changed the board while you were editing. Save again to put yours over it, or cancel to see its version."; return; }
+      ov.remove(); if (ta.value.trim() !== now.trim()) setBoard(id, ta.value, ta.value.trim() ? "Saved. It goes along with your next message" : "The board is wiped");
+    });
+  });
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest && e.target.closest("[data-board]"), id = talkTo();
+  if (!t || !id) return;
+  const s = sess(id), act = t.dataset.board;
+  if (act === "pin") {
+    const b = lastReply(boxesOf(s)); if (!b) return;
+    return setBoard(id, (s.board ? s.board + "\n\n---\n\n" : "") + b.text.trim(), s.board ? "Added to the board" : "On the board: it stays there while you talk");
+  }
+  if (!s.board) return;
+  if (act === "flip") { if (view) pgBoard[id] = !(pgBoard[id] ?? wideMode()); else if (id in sqFlip) delete sqFlip[id]; else sqFlip[id] = (lastReply(boxesOf(s)) || {}).key || ""; render(); }
+  else if (act === "edit") boardSheet(id);
+  else if (act === "tick") {
+    const l = s.board.split("\n"), x = boardTasks(s.board)[+t.dataset.n]; if (!x) return;
+    l[x.i] = l[x.i].replace(BTASK, `$1[${x.done ? " " : "x"}]`); buzz(8); setBoard(id, l.join("\n"));
+  }
+});
+
 const lastReply = (bs) => bs.filter((b) => b.role === "ai" && String(b.text || "").trim()).pop();
 function renderSquare(el, id, kb){   // kb: typing on a phone
   const s = sess(id), bs = boxesOf(s), b = lastReply(bs), r = el.querySelector(".sqr"), key = id + ":" + (b ? b.key : "");
@@ -1839,8 +1934,15 @@ function renderSquare(el, id, kb){   // kb: typing on a phone
   const h = !b ? `<div class="text none">${planeLoaded(id) ? "Nothing from it yet" : "loading…"}</div>`
     : `<div class="text${fmt === "md" ? " md" : ""}${b.err ? " err" : ""}">${fmt === "html" ? `<iframe class="htmlframe" sandbox="allow-scripts"></iframe>` : fmt === "md" ? mdHtml(b.text) : esc(b.text)}</div>`
       + (imgs.length ? `<div class="pastethumbs">${imgs.map((u) => `<img data-pimg="${esc(u)}" alt="${esc(u)}" onclick="this.classList.toggle('big')">`).join("")}</div>` : "");
+  // 📋 the board: beside the square if there's room, else a strip on top that flips the square over
+  if (!s.board) delete sqFlip[id];
+  const side = tarV ? 0 : Math.min(460, (tarW - APRON_S) / 2 - 26), beside = !!s.board && side >= 210, flip = !!s.board && !beside && id in sqFlip, pane = el.querySelector(".bpane");
+  el.classList.toggle("beside", beside); el.classList.toggle("flip", flip); el.style.setProperty("--bw", side + "px");
+  el.querySelector(".bstrip").classList.toggle("on", !!s.board);
+  if (s.board) paintBoard(el.querySelector(".bstrip"), pane, id, flip, flip && sqFlip[id] !== (b ? b.key : ""));
+  el.querySelector(".sqpin").classList.toggle("on", !!b && !b.err && fmt !== "html" && !(s.board || "").includes(b.text.trim()));
   // a reminder on top: the last thing you said (not a timer or a pump), two small lines of it; a tap shows the rest
-  const mine = bs.filter((x) => x.role === "user" && !x.brief && String(x.text || "").trim()), last = mine[mine.length - 1], wake = String(s.wakeText || "").trim() || "⏰ wake";
+  const mine = bs.filter((x) => x.role === "user" && !x.brief && !x.board && String(x.text || "").trim()), last = mine[mine.length - 1], wake = String(s.wakeText || "").trim() || "⏰ wake";
   const me = mine.filter((x) => !x.pump && x.text.trim() !== wake).pop() || last, me$ = el.querySelector(".sqme"), mk = me ? id + ":" + me.key : "";
   if (me$._key !== mk) { me$._key = mk; me$.classList.remove("open"); me$.scrollTop = 0; }
   const mt = !me ? "" : me.text.trim().replace(PASTE_IMG_RE, "🖼"), mh = me$.classList.contains("open") ? mt : mt.replace(/\s+/g, " ").slice(0, 600);
@@ -1862,13 +1964,19 @@ function renderSquare(el, id, kb){   // kb: typing on a phone
   r.classList.toggle("old", !!(b && said));
   // the type shrinks so the whole response shows. If that's not enough, the square grows down into the empty space a tall
   // screen has under it; a response too long even for that gets a normal size and scrolls, from its top.
-  const fit = [key, sig.length, mk, !!st, APRON_S, kb ? "" : tarH].join();
-  if (r._fit !== fit && !(r._len === key + sig.length && (kb || typingNow() && box.value))) {   // not under you while you type
+  const fit = [key, sig.length, mk, !!st, APRON_S, kb ? "" : tarH, !!s.board && !beside].join();
+  if (flip) {   // the board is what shows: the same for it (the reply is measured again when it's back)
+    const bf = [id, pane._html.length, APRON_S, kb ? "" : tarH].join();
+    if (pane._fit !== bf || r._fit) {
+      r._fit = null; pane._fit = bf;
+      if (!kb) { el._tall = false; el.style.height = APRON_S + "px"; const over = pane.scrollHeight - pane.clientHeight; if (over > 1 && sqTall() > APRON_S + 20) { el._tall = APRON_S + over; el.style.height = Math.min(sqTall(), el._tall) + "px"; } }
+    }
+  } else if (r._fit !== fit && !(r._len === key + sig.length && (kb || typingNow() && box.value))) {   // not under you while you type
     const t = r.firstElementChild, big = APRON_S > 560, low = big ? 13.5 : 12;
     const tryAll = () => { for (let px = big ? 18 : 16; px >= low; px -= .5) { t.style.fontSize = px + "px"; if (r.scrollHeight <= r.clientHeight + 1) return true; } };
     if (!kb) { el._tall = false; el.style.height = APRON_S + "px"; }
     let ok = tryAll();
-    if (!ok && !kb && sqTall() > APRON_S + 20) { el._tall = true; el.style.height = sqTall() + "px"; ok = tryAll(); }
+    if (!ok && !kb && sqTall() > APRON_S + 20) { el._tall = 1e9; el.style.height = sqTall() + "px"; ok = tryAll(); }
     if (!ok) t.style.fontSize = (big ? 16 : 14) + "px";
     r._fit = fit; r._len = key + sig.length;
   }
@@ -1924,7 +2032,7 @@ function renderTarmac(){
     if (!el) {
       el = document.createElement("div");
       el.className = "apron" + (sq ? " psq" : ""); el.dataset.tar = f;
-      el.innerHTML = sq ? `<div class="sqme" title="the last thing you said; tap for all of it"></div><div class="sqr"></div><div class="sqst"></div><button class="sqfull" title="the full page: every box, files, terminal, flight plan">⤢ full page</button><button class="sqx" title="land it: off the tarmac, into the 🛖 hangar" aria-label="land it"><span class="x">✕</span><span class="q">?</span></button><div class="legend"></div>` : `<div class="tiles"></div><div class="selbox"></div><div class="nobody"></div>${f ? "" : `<button class="hangarbtn" title="the planes you've landed: bring one back, or delete it for good"></button>`}<button class="addplane" aria-label="new">＋</button><div class="legend"></div>`;
+      el.innerHTML = sq ? `<div class="bstrip"></div><div class="sqtop"><div class="sqme" title="the last thing you said; tap for all of it"></div><button class="sqpin" data-board="pin" title="keep this reply in view: put it on the plane's 📋 board" aria-label="put this reply on the board">📌</button></div><div class="sqr"></div><div class="bpane"></div><div class="sqst"></div><button class="sqfull" title="the full page: every box, files, terminal, flight plan">⤢ full page</button><button class="sqx" title="land it: off the tarmac, into the 🛖 hangar" aria-label="land it"><span class="x">✕</span><span class="q">?</span></button><div class="legend"></div>` : `<div class="tiles"></div><div class="selbox"></div><div class="nobody"></div>${f ? "" : `<button class="hangarbtn" title="the planes you've landed: bring one back, or delete it for good"></button>`}<button class="addplane" aria-label="new">＋</button><div class="legend"></div>`;
       rail.appendChild(el);
       if (sq) el.querySelector(".sqr").addEventListener("scroll", (e) => sqMore(e.target), { passive: true });
       if (had) { el.style.setProperty(tarV ? "--iy" : "--ix", "70px"); el.classList.add("in"); setTimeout(() => el.classList.remove("in"), 320); }
@@ -1939,7 +2047,7 @@ function renderTarmac(){
     lg.classList.toggle("bot", i < tarAt && tarV); lg.classList.toggle("rt", i < tarAt && !tarV); lg.classList.toggle("lf", i > tarAt && !tarV);
     if (sq) {
       const low = kb && tarH < S;   // the keyboard took its room
-      el.style.height = (low ? tarH - 30 : el._tall ? sqTall() : S) + "px";
+      el.style.height = (low ? tarH - 30 : el._tall ? Math.min(sqTall(), el._tall) : S) + "px";
       if (low) el.style.top = parseFloat(el.style.top) + (S - tarH + 30) / 2 + "px";
       el.classList.toggle("big", S > 560);
       composer.classList.add("on"); composer.inert = i !== tarAt;
@@ -2770,6 +2878,7 @@ function buildCfg(cfg){
       useClaudeMd: s2.useClaudeMd || null, useMemory: s2.useMemory === false ? false : null, useSkills: s2.useSkills === false ? false : null,
       folder: folderOf(id) || null, x: Math.min(0.9, (s2.x || 0.5) + 0.1), y: Math.min(0.85, (s2.y || 0.5) + 0.07),
       createdAt: Date.now(), state: "ready", messages: copy,
+      ...(s2.board ? { board: s2.board, boardAt: s2.boardAt, boardBy: s2.boardBy, boardTold: s2.boardTold || null } : {}),
     }, real
       ? { claudeSessionId: s2.claudeSessionId, sidHost: s2.sidHost, dirty: false, forkNext: true }
       : { dirty: true }) } });
@@ -2874,11 +2983,12 @@ const WHO = { user: "you", ai: "claude", tool: "tool" };
 const collapseOverride = {};  // `${session}:${key}` -> user-toggled collapse (wins over the auto rule)
 function boxCollapsed(b, i, len){
   const isBottom = i === len - 1;
-  const auto = (b.role === "tool" && !isBottom) || !!b.brief;
+  const auto = (b.role === "tool" && !isBottom) || !!b.brief || !!b.board;
   return editing !== b.key && (collapseOverride[view + ":" + b.key] ?? auto);
 }
 function chipLabel(b){
   if (b.brief) return "🧭 briefing";
+  if (b.board) return "📋 the board, as you left it";
   const fl = (b.text || "").trim().split("\n")[0];
   if (b.role !== "tool") return (WHO[b.role] || b.role) + " · " + fl.slice(0, 18);
   let m;
@@ -2985,6 +3095,9 @@ function renderSession(){
   $("termwrap").classList.toggle("on", termOn);
   feedEl.classList.toggle("on", !termOn);
   composer.classList.toggle("on", !termOn);
+  const fb$ = $("fboard"), fbo = pgBoard[view] ?? wide;
+  fb$.classList.toggle("on", !!s.board); fb$.classList.toggle("open", fbo);
+  if (s.board) paintBoard(fb$.firstElementChild, fb$.lastElementChild, view, fbo);
   if (wide || pg) {
     if (!exp[view]) { lastRunSeen[view] = s.lastRunEndedAt || 0; colsFor = view; if (expState().gitMode) loadGit(); else renderExplorer(); renderFileView(); }
     else if (colsFor !== view) { colsFor = view; lastRunSeen[view] = s.lastRunEndedAt || 0; refreshFs(); }  // columns still show another plane
@@ -3420,10 +3533,10 @@ function delBoxes(keys){
 // ---------- the 🧭 briefing: a stock box that tells claude how airport works ----------
 // Like a skill, but usable even when the session runs with skills/CLAUDE.md off,
 // and with no files to copy into every cwd. Templated with THIS plane's setup.
-// The generic brief (public): how turns work, talking to the tower, embers. A machine's own notes (ports, memory
+// The generic brief (public): how turns work, the board, talking to the tower, embers. A machine's own notes (ports, memory
 // etiquette…) live in that tower's ~/.airport/brief.md, which the tower publishes as doc.briefLocal; it's appended.
 // Placeholders: {id} {owner} {cwd} {model} {host} {tower} {claudemd} {memory} {skills}
-const BRIEF_TEMPLATE = "✈ AIRPORT BRIEFING: how this session is driven (context, not a task)\n\nYou are plane \"{id}\" in airport, {owner}'s Claude-session manager (github.com/dglittle/airport).\nSetup: cwd {cwd} · model {model} · machine \"{host}\" · CLAUDE.md {claudemd} · auto-memory {memory} · skills {skills}. {owner} can change any of it from the UI.\n\n## Your turns\n- Each turn is one `claude -p --resume` run, started from the tower ({tower}) by a daemon on \"{host}\". There's no time limit, but {owner} can interrupt (◼) at any time, so save progress to files as you go.\n- When your reply ends, your turn is over. Plain background jobs (`&`) may die with it; anything that must keep going should be an ember.\n- Several stacked user boxes are one message; read them in order. A message that starts `🔥 ember \"…\" says:` comes from one of your embers, and `⏰ wake` comes from a timer. Neither is {owner} typing.\n- The conversation is mirrored as editable boxes. If {owner} edits or deletes past boxes, or moves you to another machine, your next turn runs on a transcript rebuilt from the visible text only, with thinking and tool output gone. Don't rely on details that live only in old tool output; put anything that matters in a file.\n- {owner} is often on a phone and may be dictating (expect speech-to-text slips). Keep replies short and skimmable, lead with the answer, and put anything big in a file in your cwd. The UI has a file browser there; .md and .html files render.\n- A reply that is a complete HTML document renders live (sandboxed).\n\n## Talking to the tower\n`T=\"node ~/airport/tarmac.js\"`. It reads the pass and URL from ~/.airport/.env.\n- `$T ls`: every plane and ember. `$T show <id> [n]`: a plane's last boxes.\n- `$T queue <id> <text>`: message a plane (queued if it's flying). `$T say` only works if it's idle.\n- `$T new <id> --title T --emoji E [--cwd D] [--model M] --text \"first message\"`: start a fresh plane for a side task.\n- Planes you make know they're yours. From the third on they share a tarmac of their own (▦, a tile you can open) next to you. `--folder <name>` picks another one (made if missing), `--folder none` the airport itself.\n- Forking (a copy of yourself or another plane) is HTTP for now: POST {tower}/update `{pass, patch:{sessions:{\"<new-id>\": spec}}}`. The spec copies the source's params and messages, plus `state:\"ready\"`, x/y (and `folder`, the tarmac it's on), `claudeSessionId`, `sidHost`, `dirty:false` and `forkNext:true`. That branches the real transcript. Use `dirty:true` instead for a cheaper, text-only copy.\n- Only make planes or embers when {owner} asked for it or the task clearly needs it. Name them so it's obvious what they are.\n\n## Embers: work that outlives a turn\nAn ember is long-running work with a URL: a dashboard at `/`, a live `/state` stream, and `POST /control` to stop, pause, resume or close (contract: github.com/dglittle/ember). On the tarmac it's a tile. Its `tell` messages come back to its owner plane as new turns.\n\n**Use an ember instead of doing the work in your turn when:**\n- it will take longer than a few minutes, or longer than you'd want {owner} staring at a spinner;\n- it fans out (many Claude sessions, many files, many API calls);\n- it's mostly waiting (on CI, a deploy, a backlog, a timer).\nOtherwise, just do the work in your turn.\n\n**The loop:** write the ember → start it as its own process → put its tile on the tarmac, owned by you → reply with one line and the link, then end your turn → its `tell` wakes you → report back → remove the tile.\n\n**Making one** (contract and example: github.com/dglittle/ember)\n- Copy `example.js`, `example.html` and `shelf.js` into a directory of your own (not into the ember checkout). Replace `tick()` with the real work. Keep `beat` fresh, make `stop` kill your child processes, and call `tell(text)` when the work finishes or needs {owner}.\n- Pick a free port (`ss -ltn`) and set `EMBER_PORT`. Set `EMBER_KEY` to a random key, and `EMBER_OWNER_PLANE={id}` plus `EMBER_OWNER_TOWER={tower}`.\n- Start it detached, so it outlives your turn: `setsid nohup node my-ember.js >> ember.log 2>&1 < /dev/null &`. Check that it answers: `node ~/ember/ember.js get <url>`.\n- Put it on the tarmac: `$T ember <tile-id> 'https://<host>:<port>/#k=<key>' --owner {id}`. The URL must be https and reachable by the tower. Steer it with `$T ember <tile-id> stop|pause|resume`. `$T set <tile-id> frame=true` makes the tile show its live page (an ember can draw a compact view when its window is ≤ ~420 px).\n- **Clean up.** Once you've reported the result, remove the tile: POST {tower}/update `{pass, patch:{sessions:{\"<tile-id>\": null}}}`. That sends the ember `close`: it stops if it's still running, then exits. Nothing else reaps embers, so an ember with no tile runs until someone kills it.\n- If it has to survive crashes or reboots, save progress to disk and skip finished steps on restart. Keep it alive with cron plus flock, and don't restart it once it has been closed.\n";
+const BRIEF_TEMPLATE = "✈ AIRPORT BRIEFING: how this session is driven (context, not a task)\n\nYou are plane \"{id}\" in airport, {owner}'s Claude-session manager (github.com/dglittle/airport).\nSetup: cwd {cwd} · model {model} · machine \"{host}\" · CLAUDE.md {claudemd} · auto-memory {memory} · skills {skills}. {owner} can change any of it from the UI.\n\n## Your turns\n- Each turn is one `claude -p --resume` run, started from the tower ({tower}) by a daemon on \"{host}\". There's no time limit, but {owner} can interrupt (◼) at any time, so save progress to files as you go.\n- When your reply ends, your turn is over. Plain background jobs (`&`) may die with it; anything that must keep going should be an ember.\n- Several stacked user boxes are one message; read them in order. A message that starts `🔥 ember \"…\" says:` comes from one of your embers, and `⏰ wake` comes from a timer. Neither is {owner} typing.\n- The conversation is mirrored as editable boxes. If {owner} edits or deletes past boxes, or moves you to another machine, your next turn runs on a transcript rebuilt from the visible text only, with thinking and tool output gone. Don't rely on details that live only in old tool output; put anything that matters in a file.\n- {owner} is often on a phone and may be dictating (expect speech-to-text slips). Keep replies short and skimmable, lead with the answer, and put anything big in a file in your cwd. The UI has a file browser there; .md and .html files render.\n- A reply that is a complete HTML document renders live (sandboxed).\n\n## The board: what stays in view while you talk\nYou have two places to write for {owner}: your **reply**, and a **board** of your own, a pane beside it. A reply is talk: the next one takes its place. The board stays put until someone changes it, like a whiteboard next to two people talking.\n- **On the board:** what {owner} will want to look at again after the next question. Usually a todo list; also a plan, the options being weighed, what's been decided. **In the reply:** everything else, above all the answer to what was just asked. Most conversations need no board, and a list in an answer is not a reason to start one.\n- **Don't repeat the board in a reply.** {owner} can see it. Answer the question, and if the board changed, say so in a few words (\"ticked 2, added the map\").\n- **Keep it true.** When something on it changes, change it in that same turn, before you reply. Wipe or rewrite it when it's finished or the talk has moved on. A board that's out of date is worse than none.\n- **Keep it short:** about a dozen short lines, one phone screen. Start with `# a title`. Use `- [ ]` for things to do; {owner} can tick them.\n- It's shared: {owner} can tick, edit or wipe it, or pin one of your replies to it. You get the new version along with the next message.\n\n`B=\"node ~/airport/tarmac.js board {id}\"` (single quotes, so the shell leaves your words alone; each command prints the board as it is after it)\n- `$B write <<'EOF'` … `EOF`: the whole board, in markdown. `$B clear`: wipe it. `$B`: read it.\n- `$B tick 2` / `$B untick 2`: a box, counted from the top. `$B add 'one more thing'`. `$B edit 'old words' 'new words'`.\n\n## Talking to the tower\n`T=\"node ~/airport/tarmac.js\"`. It reads the pass and URL from ~/.airport/.env.\n- `$T ls`: every plane and ember. `$T show <id> [n]`: a plane's last boxes.\n- `$T queue <id> <text>`: message a plane (queued if it's flying). `$T say` only works if it's idle.\n- `$T new <id> --title T --emoji E [--cwd D] [--model M] --text \"first message\"`: start a fresh plane for a side task.\n- Planes you make know they're yours. From the third on they share a tarmac of their own (▦, a tile you can open) next to you. `--folder <name>` picks another one (made if missing), `--folder none` the airport itself.\n- Forking (a copy of yourself or another plane) is HTTP for now: POST {tower}/update `{pass, patch:{sessions:{\"<new-id>\": spec}}}`. The spec copies the source's params and messages, plus `state:\"ready\"`, x/y (and `folder`, the tarmac it's on), `claudeSessionId`, `sidHost`, `dirty:false` and `forkNext:true`. That branches the real transcript. Use `dirty:true` instead for a cheaper, text-only copy.\n- Only make planes or embers when {owner} asked for it or the task clearly needs it. Name them so it's obvious what they are.\n\n## Embers: work that outlives a turn\nAn ember is long-running work with a URL: a dashboard at `/`, a live `/state` stream, and `POST /control` to stop, pause, resume or close (contract: github.com/dglittle/ember). On the tarmac it's a tile. Its `tell` messages come back to its owner plane as new turns.\n\n**Use an ember instead of doing the work in your turn when:**\n- it will take longer than a few minutes, or longer than you'd want {owner} staring at a spinner;\n- it fans out (many Claude sessions, many files, many API calls);\n- it's mostly waiting (on CI, a deploy, a backlog, a timer).\nOtherwise, just do the work in your turn.\n\n**The loop:** write the ember → start it as its own process → put its tile on the tarmac, owned by you → reply with one line and the link, then end your turn → its `tell` wakes you → report back → remove the tile.\n\n**Making one** (contract and example: github.com/dglittle/ember)\n- Copy `example.js`, `example.html` and `shelf.js` into a directory of your own (not into the ember checkout). Replace `tick()` with the real work. Keep `beat` fresh, make `stop` kill your child processes, and call `tell(text)` when the work finishes or needs {owner}.\n- Pick a free port (`ss -ltn`) and set `EMBER_PORT`. Set `EMBER_KEY` to a random key, and `EMBER_OWNER_PLANE={id}` plus `EMBER_OWNER_TOWER={tower}`.\n- Start it detached, so it outlives your turn: `setsid nohup node my-ember.js >> ember.log 2>&1 < /dev/null &`. Check that it answers: `node ~/ember/ember.js get <url>`.\n- Put it on the tarmac: `$T ember <tile-id> 'https://<host>:<port>/#k=<key>' --owner {id}`. The URL must be https and reachable by the tower. Steer it with `$T ember <tile-id> stop|pause|resume`. `$T set <tile-id> frame=true` makes the tile show its live page (an ember can draw a compact view when its window is ≤ ~420 px).\n- **Clean up.** Once you've reported the result, remove the tile: POST {tower}/update `{pass, patch:{sessions:{\"<tile-id>\": null}}}`. That sends the ember `close`: it stops if it's still running, then exits. Nothing else reaps embers, so an ember with no tile runs until someone kills it.\n- If it has to survive crashes or reboots, save progress to disk and skip finished steps on restart. Keep it alive with cron plus flock, and don't restart it once it has been closed.\n";
 const BRIEF_END = "If this briefing arrives alongside other messages, just act on those; there's no need to comment on the briefing.";
 function briefFill(t, id, s){
   const onoff = (v) => v ? "ON" : "OFF";

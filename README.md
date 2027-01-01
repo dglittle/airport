@@ -111,6 +111,22 @@ a turn failed and you haven't looked, ⏭ queued.
   on its corner is everything else (every box, files, terminal, flight plan);
   ‹ there comes back to the square. Notes, embers and brand-new planes open
   their full page.
+- **📋 The board: what stays in view while you talk.** A reply is gone from sight
+  when the next one comes; the board is a pane of its own beside the chat that
+  stays put, like a whiteboard next to two people talking. The plane keeps it
+  (a todo list, a plan, what's been decided) with `tarmac.js board`, and the
+  briefing tells it how: short, always true, and not repeated in its replies.
+  - On a phone it's a strip on top of the plane's square (`📋 title 2/6 · 2m`);
+    tap it and the square turns to the board, tap `‹ the reply` to turn back
+    (amber `‹ a new reply` = one came in meanwhile). On a wide screen the board
+    stands beside the square, and on the full page it folds open above the feed.
+  - An amber dot marks each line the plane's last turn changed.
+  - It's yours too: tap a box to tick it, ✎ to edit or wipe it, or 📌 on a reply
+    to keep that reply on the board (that starts one if there is none; an empty
+    board isn't shown). The plane hears about your change with your
+    next message, in a small 📋 box of its own; the board never starts a turn.
+  - A plane learns about the board from the briefing. A plane that was never
+    briefed, or was before the board existed, needs a 🧭.
 - **Done with a plane? ✕ on its square lands it.** The ✕ (right of ⤢) turns into
   a ? for a few seconds; tap that and the plane is off, and you're back on
   the tarmac it was on, with nothing open. It isn't deleted: it goes to the **🛖 hangar** with its whole conversation, queued messages and
@@ -289,8 +305,8 @@ lists and scratch pads that should live where the work lives.
   across **every** plane, newest first, one line each (when, which plane, the
   prompt, and the first line of the reply). The tower keeps that list
   (`doc.recent`, the last 20) from the planes' own boxes, so nothing has to
-  write it: ⏰ timer wakes, ⛽ pump messages, 🧭 briefings and 🔥 ember tells
-  don't count, a turn still flying shows no reply yet, and a prompt outlives
+  write it: ⏰ timer wakes, ⛽ pump messages, 🧭 briefings, 📋 board notes and
+  🔥 ember tells don't count, a turn still flying shows no reply yet, and a prompt outlives
   its plane being removed. `recent: N` in the header sets how many lines
   `{recent}` lists (default 8, 0 = none). From a shell:
   `node tarmac.js recent [n]`.
@@ -381,10 +397,13 @@ gpt-5.6-sol, …) keeps flying on it.
   Setting the timer (or changing its interval, or switching it back on) starts
   its clock: the first wake comes one interval later, never immediately.
 - **tarmac.js** is a plain CLI over the tower (`ls`, `show`, `recent`, `say`, `queue`,
-  `wake`, `new`, `set`, `usage`, `ember`), e.g. for a plane that oversees other planes.
+  `wake`, `new`, `set`, `board`, `usage`, `ember`), e.g. for a plane that oversees other planes.
   `new --folder <name>` parks the plane on that ▦ tarmac (made if missing;
   `none` = the airport). In a turn it knows which plane is asking: the ground
   crew sets `AIRPORT_PLANE` to the plane's id.
+  `board <id> write|add|tick|untick|edit|clear` changes a plane's 📋 board and
+  prints the result (`board` alone prints how). If the user changed the board
+  and the plane hasn't seen it yet, `write` refuses once and shows the new one.
 
 ## 🔥 Ember tiles: work longer than a turn
 
@@ -681,10 +700,13 @@ The doc:
     lastRunEndedAt, hotUntil, turns, lastCost, lastMs, costTotal, totalTokens, lastError,
     token, lastToken,           // pinned account (1|2, absent = sticky failover) · the one it last flew on
     queueWait,                  // why a ⏭ queue is waiting / held
+    board, boardAt, boardBy,    // 📋 the board: its markdown · last changed · by "plane" or "user"
+    boardTold, boardWas,        // when the plane last saw it (older than a change of yours = your next message carries a note)
+                                //   · the board as the last turn took off (lines that differ get a dot)
     pumpText,                   // ⛽ pump message (absent = not a pump plane)
     wakeEvery, wakeText, wakeGate, lastWakeAt, wakeWait, wakeArmed,   // ⏰ timer (wakeArmed = the interval its clock was started for)
     iconV,                      // 🖼 icon version (cache-buster)
-    messages: { m000001: { role, text, ts, synced, stats, depth, trimmed } },   // trimmed = "✂ removed" etc.
+    messages: { m000001: { role, text, ts, synced, stats, depth, trimmed, board } },   // board: a 📋 note from the tower · trimmed = "✂ removed" etc.
 } } }
 ```
 
