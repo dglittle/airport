@@ -223,6 +223,14 @@ lists and scratch pads that should live where the work lives.
   resumable transcript (or edited history), it falls back to a mirror fork:
   `dirty` + text-only rebuild. **Delete** removes a session from the doc
   (transcript files stay on disk).
+- **☁️ An airfield you only pick by hand.** Some airfields shouldn't be chosen for
+  you, like a ground crew that rents a machine for each plane. Two fields on the
+  airfield in the shelf doc (set once, they stay): `byHand: true` = new planes, the
+  quick plane and `tarmac.js new` never default to it, and the header leaves it out of
+  its machine counts; `note` = a line shown when you pick it, such as what it costs.
+  Its planes wear a ☁️ badge: blue while the plane's `cloud` field is `"on"` (or it's
+  flying), grey otherwise; the crew sets that field. Set them with
+  `POST /update {pass, patch: {hosts: {<name>: {byHand: true, note: "…"}}}}`.
 - **⇥ detours (side questions).** The composer's ⇥ raises the session's
   `indent`: every new box — yours AND claude's — is stamped with that depth by
   the tower and renders indented. Ask the tangent, get the answer, then hit ✕

@@ -192,6 +192,10 @@
   #selchip button{ background:none; border:0; color:var(--ink); font-size:15px; width:28px; height:28px; padding:0;
     border-radius:50%; cursor:pointer; -webkit-tap-highlight-color:transparent; }
   #selchip #selgroup{ width:auto; padding:0 10px; margin-left:6px; border-radius:14px; background:var(--accent); color:#22190a; font:700 13px -apple-system,system-ui,sans-serif; }
+  /* ☁️ flies on a machine of its own (an airfield you only pick by hand): blue = it's on, grey = it's off */
+  .plane .cld{ position:absolute; z-index:3; left:-9%; top:-9%; width:44%; height:44%; box-sizing:border-box; display:grid; place-items:center; border-radius:50%; background:#1f6fe0; border:1.5px solid #6aa8ff; font-size:20cqw; line-height:1; box-shadow:0 0 9px rgba(106,168,255,.75); }
+  .plane .cld.off{ background:#26385a; border-color:#54688a; box-shadow:none; filter:saturate(.3) brightness(.8); }
+  .plane .wake ~ .cld{ top:auto; bottom:-6%; }   /* the ⏰ has that corner */
   /* ⏰ wake timer: a clock pip in the top-left corner. Its blue rim drains toward the
      next wake (--wt); it wiggles in the last 2 min, goes solid and rings when due, and is hatched + slashed
      while the tower is holding it (wakeWait: flying, airfield down/at cap, usage over the gate). ⛽ = pump plane. */
@@ -750,6 +754,7 @@
     background:transparent; border:1px solid var(--rule); color:var(--muted); -webkit-tap-highlight-color:transparent;
   }
   .cfg .btns button.danger{ border-color:var(--bad); color:var(--bad); }
+  .sheet .hint.fnote, .cfg .hint .fnote{ color:var(--ink); font:12.5px/1.45 -apple-system,system-ui,sans-serif; }
   .cfg .hint{ color:var(--dim); font-size:9px; font-family:ui-monospace,Menlo,monospace; margin-top:7px; min-height:10px; }
 
   /* markdown rendering */
@@ -1198,6 +1203,9 @@ function sessions(){ return (doc[0] && doc[0].sessions) || {}; }
 function hosts(){ return (doc[0] && doc[0].hosts) || {}; }
 function sess(id){ return sessions()[id] || {}; }
 function hostUp(name){ return !!(hosts()[name] || {}).online; }
+// an airfield with `byHand` (say, one that rents a machine per plane) is never chosen for you: only when you pick or name it
+const ownField = (name) => !(hosts()[name] || {}).byHand;
+const anyField = () => { const n = Object.keys(hosts()).filter(ownField).sort(); return n.find(hostUp) || n[0] || ""; };
 function boxesOf(s){ return Object.keys(s.messages || {}).sort().map(k => ({ key: k, ...s.messages[k] })); }
 // 🪶 lite doc: the tower sends other planes' settings and status but not their boxes (only pending or recent
 // user boxes, for ⏭ counts and the outbox). A plane's boxes come with {type:"open"} → "opened", and stay live
@@ -1631,7 +1639,7 @@ let memLast = null;
 // the other machines' ✻ counts, as their ground crews report them (the tower's own is in memLast); an offline one is left out
 const hostProcs = {};
 const hostCap = (h) => { const i = hosts()[h] || {}; return Math.max(1, Number(i.turnCap) || Number(i.maxTurns) || 2); };   // same rule as the tower's
-const otherHosts = () => Object.keys(hostProcs).filter((h) => hostUp(h) && !(memLast && h === memLast.host)).sort();
+const otherHosts = () => Object.keys(hostProcs).filter((h) => hostUp(h) && ownField(h) && !(memLast && h === memLast.host)).sort();
 function renderMem(d){
   if (d) memLast = d; d = memLast;
   const el = $("mem");
@@ -2277,7 +2285,7 @@ function dressTile(el, id, s){
     el.title = name + " — " + (isEmber
       ? ["ember", emSt, em.total ? (em.done || 0) + "/" + em.total : em.done || "", em.ended ? ago(em.ended) : "", em.msg || ""]
       : isNote ? ["note", s.editedAt ? ago(s.editedAt) : "new"]
-      : [s.host || "?", off ? "host down" : s.state === "offline" ? "offline" : "", tokTxt, s.running ? "" : fmtTok(s.totalTokens), meta, !s.running && isHot(s) ? "hot" : "",
+      : [s.host || "?", ownField(s.host) ? "" : s.cloud === "on" || s.running ? "its machine is on" : "its machine is off", off ? "host down" : s.state === "offline" ? "offline" : "", tokTxt, s.running ? "" : fmtTok(s.totalTokens), meta, !s.running && isHot(s) ? "hot" : "",
          un ? "your message wasn't sent: open it and press ⚡" : qn ? `⏭${qn} queued${qWaits(s) ? " (" + qWaits(s) + ")" : ""}` : "", bad ? "failed: " + String(s.lastError).slice(0, 120) : isUnread(s) ? "ready" : "",
          wake === "wait" ? String(s.wakeWait) : wake === "due" ? `⏰ wake due (every ${wEvery}m)`
          : wake ? `⏰ every ${wEvery}m · next in ${fmtWake(wLeft)}` : ""]).filter(Boolean).join(" · ");
@@ -2286,6 +2294,7 @@ function dressTile(el, id, s){
         ${isEmber && s.frame && s.url ? `<div class="eframe"><iframe src="${esc(s.url)}" tabindex="-1" scrolling="no" referrerpolicy="no-referrer" title="${esc(name)}"></iframe></div>`
         : isNote ? `<div class="paper"><div class="ntext">${noteHTML(s.text)}</div></div>`
         : `<div class="emoji">${isNote ? "" : iconImg(id, s, "picon")}<span class="eglyph">${esc(isEmber ? s.emoji || em.emoji || "🔥" : emojiFor(id, s))}</span></div>`}
+        ${!isTile && !ownField(s.host) ? `<div class="cld${s.cloud === "on" || s.running ? "" : " off"}">☁️</div>` : ""}
         <div class="cap"><div class="name">${esc(name)}</div></div>${qn ? `<div class="qn" title="${esc(s.queueWait || "queued — flies as the next turn")}">⏭${qn}</div>` : ""}`;
   }
   if (el._html !== html) { el._html = html; el.innerHTML = html; }  // untouched tiles keep their <img> (no flicker)
@@ -2688,7 +2697,7 @@ function newSheet(){
     <h3>new session${here() ? ` on ▦ ${esc(tarName(here()))}` : ""}</h3>
     ${q ? `<button class="quick" id="f-quick" title="rolls out a plane with the settings and system prompt from the tower's quick-plane file">${esc(q.head.button || "⚡ quick plane")}<small>${esc(qline)} · name optional</small></button>` : ""}
     <label>name</label><input id="f-name" placeholder="e.g. lead-audit" autocomplete="off">
-    <label>airfield (machine)</label><select id="f-host">${hostOptions(Object.keys(hh).find(hostUp) || "")}</select>
+    <label>airfield (machine)</label><select id="f-host">${hostOptions(anyField())}</select>
     <label>cwd (working directory)</label><input id="f-cwd" placeholder="" autocomplete="off">
     <label>model</label>
     <select id="f-model">${modelOpts("claude-fable-5-1")}</select>
@@ -2699,7 +2708,8 @@ function newSheet(){
     const cwdHint = () => {
       const h = hh[ov.querySelector("#f-host").value];
       ov.querySelector("#f-cwd").placeholder = h && h.sessRoot ? h.sessRoot + "/<name>" : "~/airport-sessions/<name>";
-      ov.querySelector("#f-err").textContent = h && h.roots ? "allowed roots: " + h.roots.join(" · ") : "";
+      ov.querySelector("#f-err").classList.toggle("fnote", !!(h && h.note));
+      ov.querySelector("#f-err").textContent = h && h.note ? h.note : h && h.roots ? "allowed roots: " + h.roots.join(" · ") : "";
     };
     cwdHint();
     ov.querySelector("#f-host").addEventListener("change", cwdHint);
@@ -2934,7 +2944,7 @@ function buildCfg(cfg){
       <option value="replace" ${s.systemMode === "replace" ? "selected" : ""}>replace it entirely (bare)</option>
     </select>
     <div class="btns"><button id="c-fork">⑂ fork</button><button id="c-park" title="the tarmac it's parked on: move it to another">▦ ${esc(tarName(folderOf(id)))} ▾</button><button class="danger" id="c-del">✕ delete</button></div>
-    <div class="hint" id="c-hint">edits apply on blur · nothing here reruns anything — ⚡ does</div>`;
+    <div class="hint" id="c-hint">edits apply on blur · nothing here reruns anything — ⚡ does${(hosts()[s.host] || {}).note ? `<br><span class="fnote">${esc(hosts()[s.host].note)}</span>` : ""}</div>`;
   const chint = (t) => { const h = cfg.querySelector("#c-hint"); if (h) h.textContent = t; };
   const on = (fid, fn) => { const el = cfg.querySelector("#" + fid); if (el) el.addEventListener("change", () => fn(el)); };
   on("c-title", (el) => patch({ sessions: { [id]: { title: el.value.trim() || id } } }));
@@ -2942,7 +2952,7 @@ function buildCfg(cfg){
   on("c-host", (el) => {
     if (!el.value || el.value === sess(id).host) return;
     patch({ sessions: { [id]: { host: el.value } } });
-    chint("flying to " + el.value + " — next ⚡ rebuilds the transcript there (one cold read)");
+    chint("flying to " + el.value + " — next ⚡ rebuilds the transcript there (one cold read)" + ((hosts()[el.value] || {}).note ? ". " + hosts()[el.value].note : ""));
   });
   on("c-token", (el) => { patch({ sessions: { [id]: { token: Number(el.value) || null } } });
     chint(el.value ? "pinned to t" + el.value + " — next run pays a cold prefix (cache is per account)" : "token: auto — follows the airfield's failover"); });
@@ -3695,7 +3705,7 @@ function quickSpec(){
   }
   const want = String(head.hosts || head.host || "").split(/[,\s]+/).filter(Boolean);
   return { head, body: (m ? m[2] : raw).trim(), want,
-    host: (want.length ? want : Object.keys(hosts()).sort()).find(hostUp) || null };
+    host: (want.length ? want : Object.keys(hosts()).filter(ownField).sort()).find(hostUp) || null };
 }
 // → the new plane's id, or throws an Error whose message says why not
 function rollQuick(name){

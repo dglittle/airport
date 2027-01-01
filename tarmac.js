@@ -214,7 +214,7 @@ async function board(id, [op, ...a]) {
     const f = flags(rest);
     const cwd = f.cwd || path.join(os.homedir(), "airport-sessions", id);
     fs.mkdirSync(cwd, { recursive: true });
-    const p = { title: f.title || id, emoji: f.emoji || "🛩", host: f.host || Object.keys(d.hosts || {}).find((h) => d.hosts[h].online) || "", cwd, model: f.model || "claude-opus-5-5",
+    const p = { title: f.title || id, emoji: f.emoji || "🛩", host: f.host || Object.keys(d.hosts || {}).find((h) => d.hosts[h].online && !d.hosts[h].byHand) || "", cwd, model: f.model || "claude-opus-5-5",
       createdAt: Date.now(), state: "ready",
       useMemory: false, useSkills: false, dirty: false, turns: 0, messages: {}, createdBy: "tarmac" };
     if (f.sys) { p.systemPrompt = fs.readFileSync(f.sys, "utf8"); p.systemMode = "append"; }
