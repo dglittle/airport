@@ -101,6 +101,9 @@
     background:radial-gradient(3.5% 34% at 0 50%,#fff 40%,transparent),radial-gradient(100% 50% at 0 50%,rgba(227,236,247,.75),rgba(227,236,247,.3) 32%,rgba(227,236,247,.08) 66%,transparent); }
   #targlow.t i{ left:auto; top:0; width:clamp(130px,calc(var(--S)*.34),300px); height:clamp(70px,calc(var(--S)*.2),170px); transform:translateX(-50%);
     background:radial-gradient(34% 3.5% at 50% 0,#fff 40%,transparent),radial-gradient(50% 100% at 50% 0,rgba(227,236,247,.75),rgba(227,236,247,.3) 32%,rgba(227,236,247,.08) 66%,transparent); }
+  /* the tiny lamp in the page's very top-left corner: lit when something's ready anywhere, for when another window covers the rest (lampTick) */
+  #lamp{ position:fixed; z-index:500; top:calc(2px + env(safe-area-inset-top)); left:calc(2px + env(safe-area-inset-left)); width:8px; height:8px; border-radius:50%; background:#22345a; pointer-events:none; }
+  #lamp.on{ background:#fff; box-shadow:0 0 7px 2px rgba(227,236,247,.75); }
   #taredge{ position:absolute; z-index:8; pointer-events:none; opacity:0; transition:opacity .2s; }
   #taredge.on{ opacity:1; }
   #taredge.t{ left:0; right:0; top:0; height:var(--z); background:linear-gradient(rgba(232,161,60,.55),transparent); }
@@ -931,6 +934,7 @@
 </style>
 </head>
 <body>
+  <i id="lamp" aria-hidden="true"></i>
   <header id="hdr">
     <button id="back" style="display:none">‹</button>
     <button id="unreadbtn" style="display:none" title="✉ mark unread: back to the tarmac, where it stays bright (ready)">✉</button>
@@ -1846,6 +1850,16 @@ function tally(f){
   return c;
 }
 const isReady = (id) => isTar(id) ? allIn(id).some((k) => isUnread(sess(k))) : !!isUnread(sess(id));   // full brightness; a tarmac: something in it is
+// the lamp in the page's top-left corner: on while anything's ready, on whatever tarmac. The plane in front of you counts too
+// if it landed while you were in another window; it's seen once you're back. lampSeen = its last landing you were here for
+let lampSeen = sessionStorage.getItem("lampSeen") || "";
+function lampTick(){
+  if (!doc[0]) return;
+  const id = talkTo(), f = id && sessions()[id], now = f ? id + "|" + ((f.kind === "ember" ? (f.em || {}).ended : f.lastRunEndedAt) || 0) : "";
+  if (now !== lampSeen && (document.hasFocus() || lampSeen.split("|")[0] !== (id || ""))) sessionStorage.setItem("lampSeen", lampSeen = now);
+  $("lamp").classList.toggle("on", Object.entries(sessions()).some(([k, s]) => s && s.kind !== "tarmac" && (k === id ? !!s.markedUnread || (now !== lampSeen && !s.running) : !!isUnread(s))));
+}
+setInterval(lampTick, 1000); addEventListener("focus", lampTick);
 const tallyWords = (f) => { const c = tally(f); return [c.all + (c.all === 1 ? " tile" : " tiles"), c.unsent && c.unsent + " unsent", c.err && c.err + " failed", c.unread && c.unread + " ready", c.run && c.run + " flying", c.q && c.q + " queued"].filter(Boolean).join(" · "); };
 const tallyHTML = (f) => { const c = tally(f); return [["unsent", "✗"], ["err", "!"], ["unread", "●"], ["run", "✈"], ["q", "⏭"]].filter(([k]) => c[k]).map(([k, g]) => `<span class="c-${k}">${g}${c[k]}</span>`).join(""); };
 const tileIcon = (id) => { const s = sess(id); return iconImg(id, s, "") + `<span class="g">${esc(s.kind === "note" ? s.emoji || "📝" : s.kind === "ember" ? s.emoji || (s.em || {}).emoji || "🔥" : emojiFor(id, s))}</span>`; };
