@@ -122,9 +122,11 @@ a turn failed and you haven't looked, ⏭ queued.
     stands beside the square, and on the full page it folds open above the feed.
   - An amber dot marks each line the plane's last turn changed.
   - It's yours too: tap a box to tick it, ✎ to edit or wipe it, or 📌 on a reply
-    to keep that reply on the whiteboard (that starts one if there is none; an empty
-    whiteboard isn't shown). The plane hears about your change with your
+    to keep that reply on the whiteboard (that starts one if there is none). The plane hears about your change with your
     next message, in a small 📋 box of its own; the whiteboard never starts a turn.
+  - Wiped, it stays as a slim dashed line (`📋 whiteboard empty · 2m`), so you can see
+    that this plane knows about whiteboards; tap it to write on it. A plane that has
+    never written or been told of one shows nothing.
   - A plane learns about the whiteboard from the briefing. A plane that was never
     briefed, or was before the whiteboard existed, needs a 🧭.
 - **Done with a plane? ✕ on its square lands it.** The ✕ (right of ⤢) turns into
@@ -706,7 +708,8 @@ The doc:
     token, lastToken,           // pinned account (1|2, absent = sticky failover) · the one it last flew on
     queueWait,                  // why a ⏭ queue is waiting / held
     board, boardAt, boardBy,    // 📋 the whiteboard: its markdown · last changed · by "plane" or "user"
-    boardTold, boardWas,        // when the plane last saw it (older than a change of yours = your next message carries a note)
+    boardTold, boardWas,        // when the plane last saw it (older than a change of yours = your next message carries a note;
+                                //   set at all = the page shows the whiteboard even when it's empty)
                                 //   · the whiteboard as the last turn took off (lines that differ get a dot)
     pumpText,                   // ⛽ pump message (absent = not a pump plane)
     wakeEvery, wakeText, wakeGate, lastWakeAt, wakeWait, wakeArmed,   // ⏰ timer (wakeArmed = the interval its clock was started for)

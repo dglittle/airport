@@ -312,6 +312,8 @@
   .bstrip .bgo span{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .bstrip small, .bhead small{ flex:none; font-weight:400; font-size:12px; color:var(--muted); }
   .bstrip .bed, .bhead .bed{ flex:none; min-width:42px; color:var(--muted); }
   .bstrip .bnew{ color:var(--accent); }
+  .bstrip.none, .psq.beside .bpane.none{ border-style:dashed; border-color:#2c406a; background:none; } .bstrip.none .bgo{ min-height:28px; font-weight:400; font-size:12px; color:var(--muted); }
+  .bpane.none .bhead{ margin:-6px -8px -6px 0; font-weight:400; cursor:pointer; }
   .chg{ display:inline-block; flex:none; width:7px; height:7px; margin-left:6px; border-radius:50%; background:var(--accent); vertical-align:middle; } .bstrip .chg{ margin-left:0; }
   .bpane{ display:none; min-height:0; overflow-y:auto; overflow-x:hidden; touch-action:pan-y; overscroll-behavior:contain; padding:10px 14px; }
   .bpane .text{ font-size:15px; line-height:1.42; overflow-wrap:anywhere; } .bpane .text > :first-child{ margin-top:0; }
@@ -1884,9 +1886,10 @@ function sqSwitch(id, restore){
 // ---- 📋 the whiteboard: a plane's pane that stays put while its replies go by. s.board is its
 // markdown. The plane writes it (tarmac.js whiteboard); you tick, edit or wipe it here, or 📌 a reply onto it, and the tower
 // tells the plane with your next message (server.js boardNote). s.boardWas = the whiteboard when its last turn took off: the
-// lines that differ get a dot.
+// lines that differ get a dot. Once the plane has known of a whiteboard (s.boardTold) it shows even when it's empty, as a slim line.
 const BTASK = /^(\s*(?:[-*+]|\d+[.)]) +)\[([ xX])\](?= +\S)/;
 const sqFlip = {}, pgBoard = {};   // plane → its square is flipped to the whiteboard (= the reply that was under it) · open on the full page
+const hasBoard = (s) => !!(s.board || s.boardTold);
 function boardTasks(t){   // the lines with a box, as mdHtml will draw them (not inside ``` code)
   let code = false;
   return t.split("\n").map((l, i) => { if (/^\s*```/.test(l)) code = !code; const m = !code && BTASK.exec(l); return m ? { i, done: m[2] !== " " } : null; }).filter(Boolean);
@@ -1903,7 +1906,16 @@ function boardInfo(s){
     changed: s.boardBy === "plane" && (s.boardWas || null) !== s.board && (s.boardAt || 0) >= (s.startedAt || 0) };
 }
 function paintBoard(strip, pane, id, open, fresh){   // open: the pane shows under this strip · fresh: a reply came in behind it
-  const s = sess(id), b = boardInfo(s), ed = `<button class="bed" data-board="edit" aria-label="edit the whiteboard" title="edit or wipe the whiteboard">✎</button>`, sq = !!strip.closest(".psq");
+  const s = sess(id);
+  strip.classList.toggle("none", !s.board); pane.classList.toggle("none", !s.board);
+  if (!s.board) {   // wiped: one slim line, a tap writes on it
+    const em = `<small>empty${s.boardAt ? " · " + ago(s.boardAt) : ""}</small>`, tt = `data-board="edit" title="the whiteboard is empty: write on it"`;
+    const sh = `<button class="bgo" ${tt}>📋 <span>whiteboard</span>${em}</button>`, ph = `<div class="bhead" ${tt}>📋 whiteboard${em}<button class="bed" aria-label="write on the whiteboard">✎</button></div>`;
+    if (strip._html !== sh) { strip._html = sh; strip.innerHTML = sh; }
+    if (pane._html !== ph) { pane._html = ph; pane._id = id; pane.innerHTML = ph; }
+    return;
+  }
+  const b = boardInfo(s), ed = `<button class="bed" data-board="edit" aria-label="edit the whiteboard" title="edit or wipe the whiteboard">✎</button>`, sq = !!strip.closest(".psq");
   const sh = (open && sq ? `<button class="bgo${fresh ? " bnew" : ""}" data-board="flip"><span>‹ ${fresh ? "a new reply" : "the reply"}</span><small>📋 ${esc(b.meta)}</small></button>`
     : `<button class="bgo" data-board="flip" title="the whiteboard: what stays in view while you talk">${sq ? "" : open ? "▾ " : "▸ "}📋 <span>${esc(b.title)}</span><small>${esc(b.meta)}</small>${b.changed ? `<i class="chg"></i>` : ""}</button>`) + (open ? ed : "");
   if (strip._html !== sh) { strip._html = sh; strip.innerHTML = sh; }
@@ -1924,9 +1936,9 @@ function boardSheet(id){
   let base = sess(id).board || "";
   sheet(`<h3>📋 the whiteboard</h3><textarea id="b-text" style="font-size:16px;height:min(46vh,420px)" spellcheck="false"></textarea>
     <div class="hint" id="b-err">"- [ ] …" makes a box to tick</div>
-    <div class="btns"><button data-x>cancel</button><button class="danger" id="b-wipe">wipe</button><button class="go" id="b-save">save</button></div>`, (ov) => {
-    const ta = ov.querySelector("#b-text"); ta.value = base;
-    ov.querySelector("#b-wipe").addEventListener("click", () => { ov.remove(); setBoard(id, "", "The whiteboard is wiped"); });
+    <div class="btns"><button data-x>cancel</button>${base ? `<button class="danger" id="b-wipe">wipe</button>` : ""}<button class="go" id="b-save">save</button></div>`, (ov) => {
+    const ta = ov.querySelector("#b-text"); ta.value = base; if (!base) ta.focus();
+    if (base) ov.querySelector("#b-wipe").addEventListener("click", () => { ov.remove(); setBoard(id, "", "The whiteboard is wiped"); });
     ov.querySelector("#b-save").addEventListener("click", () => {
       const now = sess(id).board || "";
       if (now !== base) { base = now; ov.querySelector("#b-err").textContent = "The plane changed the whiteboard while you were editing. Save again to put yours over it, or cancel to see its version."; return; }
@@ -1942,7 +1954,7 @@ document.addEventListener("click", (e) => {
     const b = lastReply(boxesOf(s)); if (!b) return;
     return setBoard(id, (s.board ? s.board + "\n\n---\n\n" : "") + b.text.trim(), s.board ? "Added to the whiteboard" : "On the whiteboard: it stays there while you talk");
   }
-  if (!s.board) return;
+  if (!s.board) return act === "edit" ? boardSheet(id) : undefined;
   if (act === "flip") { if (view) pgBoard[id] = !(pgBoard[id] ?? wideMode()); else if (id in sqFlip) delete sqFlip[id]; else sqFlip[id] = (lastReply(boxesOf(s)) || {}).key || ""; render(); }
   else if (act === "edit") boardSheet(id);
   else if (act === "tick") {
@@ -1960,10 +1972,10 @@ function renderSquare(el, id, kb){   // kb: typing on a phone
       + (imgs.length ? `<div class="pastethumbs">${imgs.map((u) => `<img data-pimg="${esc(u)}" alt="${esc(u)}" onclick="this.classList.toggle('big')">`).join("")}</div>` : "");
   // 📋 the whiteboard: beside the square if there's room, else a strip on top that flips the square over
   if (!s.board) delete sqFlip[id];
-  const side = tarV ? 0 : Math.min(460, (tarW - APRON_S) / 2 - 26), beside = !!s.board && side >= 210, flip = !!s.board && !beside && id in sqFlip, pane = el.querySelector(".bpane");
+  const side = tarV ? 0 : Math.min(460, (tarW - APRON_S) / 2 - 26), has = hasBoard(s), beside = has && side >= 210, flip = !!s.board && !beside && id in sqFlip, pane = el.querySelector(".bpane");
   el.classList.toggle("beside", beside); el.classList.toggle("flip", flip); el.style.setProperty("--bw", side + "px");
-  el.querySelector(".bstrip").classList.toggle("on", !!s.board);
-  if (s.board) paintBoard(el.querySelector(".bstrip"), pane, id, flip, flip && sqFlip[id] !== (b ? b.key : ""));
+  el.querySelector(".bstrip").classList.toggle("on", has);
+  if (has) paintBoard(el.querySelector(".bstrip"), pane, id, flip, flip && sqFlip[id] !== (b ? b.key : ""));
   el.querySelector(".sqpin").classList.toggle("on", !!b && !b.err && fmt !== "html" && !(s.board || "").includes(b.text.trim()));
   // a reminder on top: the last thing you said (not a timer or a pump), two small lines of it; a tap shows the rest
   const mine = bs.filter((x) => x.role === "user" && !x.brief && !x.board && String(x.text || "").trim()), last = mine[mine.length - 1], wake = String(s.wakeText || "").trim() || "⏰ wake";
@@ -1989,7 +2001,7 @@ function renderSquare(el, id, kb){   // kb: typing on a phone
   r.classList.toggle("old", !!(b && said));
   // the type shrinks so the whole response shows. If that's not enough, the square grows down into the empty space a tall
   // screen has under it; a response too long even for that gets a normal size and scrolls, from its top.
-  const fit = [key, sig.length, mk, !!st, APRON_S, kb ? "" : tarH, !!s.board && !beside].join();
+  const fit = [key, sig.length, mk, !!st, APRON_S, kb ? "" : tarH, has && !beside && (s.board ? 2 : 1)].join();
   if (flip) {   // the whiteboard is what shows: the same for it (the reply is measured again when it's back)
     const bf = [id, pane._html.length, APRON_S, kb ? "" : tarH].join();
     if (pane._fit !== bf || r._fit) {
@@ -2904,7 +2916,7 @@ function buildCfg(cfg){
       useClaudeMd: s2.useClaudeMd || null, useMemory: s2.useMemory === false ? false : null, useSkills: s2.useSkills === false ? false : null,
       folder: folderOf(id) || null, x: Math.min(0.9, (s2.x || 0.5) + 0.1), y: Math.min(0.85, (s2.y || 0.5) + 0.07),
       createdAt: Date.now(), state: "ready", messages: copy,
-      ...(s2.board ? { board: s2.board, boardAt: s2.boardAt, boardBy: s2.boardBy, boardTold: s2.boardTold || null } : {}),
+      ...(hasBoard(s2) ? { board: s2.board || null, boardAt: s2.boardAt, boardBy: s2.boardBy, boardTold: s2.boardTold || null } : {}),
     }, real
       ? { claudeSessionId: s2.claudeSessionId, sidHost: s2.sidHost, dirty: false, forkNext: true }
       : { dirty: true }) } });
@@ -3121,9 +3133,9 @@ function renderSession(){
   $("termwrap").classList.toggle("on", termOn);
   feedEl.classList.toggle("on", !termOn);
   composer.classList.toggle("on", !termOn);
-  const fb$ = $("fboard"), fbo = pgBoard[view] ?? wide;
-  fb$.classList.toggle("on", !!s.board); fb$.classList.toggle("open", fbo);
-  if (s.board) paintBoard(fb$.firstElementChild, fb$.lastElementChild, view, fbo);
+  const fb$ = $("fboard"), fbo = !!s.board && (pgBoard[view] ?? wide);
+  fb$.classList.toggle("on", hasBoard(s)); fb$.classList.toggle("open", fbo);
+  if (hasBoard(s)) paintBoard(fb$.firstElementChild, fb$.lastElementChild, view, fbo);
   if (wide || pg) {
     if (!exp[view]) { lastRunSeen[view] = s.lastRunEndedAt || 0; colsFor = view; if (expState().gitMode) loadGit(); else renderExplorer(); renderFileView(); }
     else if (colsFor !== view) { colsFor = view; lastRunSeen[view] = s.lastRunEndedAt || 0; refreshFs(); }  // columns still show another plane
