@@ -116,10 +116,13 @@ a turn failed and you haven't looked, ⏭ queued.
   stays put, like one on the wall next to two people talking. The plane keeps it
   (a todo list, a plan, what's been decided) with `tarmac.js whiteboard`, and the
   briefing tells it how: short, always true, and not repeated in its replies.
-  - On a phone it's a strip on top of the plane's square (`📋 title 2/6 · 2m`);
-    tap it and the square turns to the whiteboard, tap `‹ the reply` to turn back
-    (amber `‹ a new reply` = one came in meanwhile). On a wide screen the whiteboard
-    stands beside the square, and on the full page it folds open above the feed.
+  - In a plane's square it sits on a shelf right above the box you type in, under
+    the reply; when the square is big (a computer, a tablet) it's a column on the
+    right instead. Both get what they need; when that's more than there is, the
+    whiteboard gets what the reply leaves, at least 42%, and starts at the first line
+    that's new or still to do. Drag the edge between them (on a shelf its title works
+    too) to give either one more: that's kept per plane on this device, and a double
+    tap on the edge goes back to automatic. On the full page it folds open above the feed.
   - An amber dot marks each line the plane's last turn changed.
   - It's yours too: tap a box to tick it, ✎ to edit or wipe it, or 📌 on a reply
     to keep that reply on the whiteboard (that starts one if there is none). The plane hears about your change with your

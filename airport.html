@@ -303,31 +303,38 @@
   .psq .sqfull{ position:absolute; z-index:6; top:0; right:calc(var(--S)*.05 + 30px); transform:translateY(-54%); height:22px; padding:0 9px; border:0; border-radius:11px; background:#22365c; color:var(--ink);
     font:700 12px -apple-system,system-ui,sans-serif; cursor:pointer; -webkit-tap-highlight-color:transparent; }
   .psq .sqfull::after{ content:""; position:absolute; inset:-12px -4px -12px -10px; } .psq.off .sqfull, .psq.off .sqx{ display:none; }
-  /* 📋 the whiteboard: what stays in view while the replies go by. In a square it's a strip on top (a tap flips the square over to it),
-     or, with room beside the square, a panel of its own there; on the full page it's above the feed */
-  .bstrip{ display:none; flex:0 0 auto; align-items:stretch; margin:14px 10px 0; border:1px solid #3a5384; border-radius:10px; background:var(--panel2); overflow:hidden; }
-  .bstrip.on{ display:flex; } .bstrip.on + .sqtop .sqme{ margin-top:8px; }
+  /* 📋 the whiteboard: what stays in view while the replies go by. In a square it's on a shelf of its own right above the box you type
+     in, or, when the square is big, a column on its right; its edge drags (shelve). On the full page it folds open above the feed */
+  .bstrip{ display:flex; align-items:stretch; margin:8px 12px; border:1px solid #3a5384; border-radius:10px; background:var(--panel2); overflow:hidden; }
   .bstrip button, .bhead button{ border:0; background:none; color:var(--ink); font:600 13px -apple-system,system-ui,sans-serif; cursor:pointer; -webkit-tap-highlight-color:transparent; }
-  .bstrip .bgo{ flex:1 1 0; min-width:0; min-height:38px; padding:0 11px; display:flex; align-items:center; gap:7px; text-align:left; }
-  .bstrip .bgo span{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .bstrip small, .bhead small{ flex:none; font-weight:400; font-size:12px; color:var(--muted); }
+  .bstrip .bgo, .bhead .bgo{ flex:1 1 0; min-width:0; min-height:38px; padding:0 11px; display:flex; align-items:center; gap:7px; text-align:left; }
+  .bgo span, .bhead b{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .bstrip small, .bhead small{ flex:none; font-weight:400; font-size:12px; color:var(--muted); }
   .bstrip .bed, .bhead .bed{ flex:none; min-width:42px; color:var(--muted); }
-  .bstrip .bnew{ color:var(--accent); }
-  .bstrip.none, .psq.beside .bpane.none{ border-style:dashed; border-color:#2c406a; background:none; } .bstrip.none .bgo{ min-height:28px; font-weight:400; font-size:12px; color:var(--muted); }
-  .bpane.none .bhead{ margin:-6px -8px -6px 0; font-weight:400; cursor:pointer; }
+  .bstrip.none, .psq .bpane.on.none{ border:1px dashed #2c406a; background:none; } .bstrip.none .bgo, .bhead .bgo{ min-height:28px; font-weight:400; font-size:12px; color:var(--muted); }
   .chg{ display:inline-block; flex:none; width:7px; height:7px; margin-left:6px; border-radius:50%; background:var(--accent); vertical-align:middle; } .bstrip .chg{ margin-left:0; }
-  .bpane{ display:none; min-height:0; overflow-y:auto; overflow-x:hidden; touch-action:pan-y; overscroll-behavior:contain; padding:10px 14px; }
+  .bpane{ display:none; flex-direction:column; min-height:0; }
+  .bsc{ flex:0 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; touch-action:pan-y; overscroll-behavior:contain; padding:2px 14px 10px; }
+  .psq .bsc.more{ -webkit-mask-image:linear-gradient(#000 calc(100% - 28px),transparent); mask-image:linear-gradient(#000 calc(100% - 28px),transparent); }
   .bpane .text{ font-size:15px; line-height:1.42; overflow-wrap:anywhere; } .bpane .text > :first-child{ margin-top:0; }
   .bpane .text li:has(> .bbox){ list-style:none; margin-left:-1.4em; padding-left:28px; position:relative; } .bpane .text li.dn{ color:var(--muted); }
   .bpane .bbox{ position:absolute; left:0; top:.1em; width:19px; height:19px; padding:0; border:1.5px solid #6d8cc4; border-radius:6px; background:none; color:#14203a; font:800 13px/1 -apple-system,system-ui,sans-serif; cursor:pointer; -webkit-tap-highlight-color:transparent; }
   .bpane .bbox::after{ content:""; position:absolute; inset:-5px -9px -5px -8px; } .bpane .bbox.on{ background:var(--hot); border-color:var(--hot); }
   .bpane .bsay{ margin-top:10px; font-size:12px; color:var(--muted); }
-  .bhead{ display:none; align-items:center; gap:8px; margin:-4px -8px 4px 0; font:600 13px -apple-system,system-ui,sans-serif; color:var(--muted); } .bhead small{ flex:1; } .bhead .bed{ min-height:34px; }
-  .psq.flip .sqtop, .psq.flip .sqr{ display:none; } .psq.flip .bpane{ display:block; flex:1 1 0; }
-  .psq.beside .bstrip{ display:none; } .psq.beside .bpane{ display:block; position:absolute; left:calc(100% + 14px); top:0; width:var(--bw); max-height:100%; border:1px solid #3a5384; border-radius:16px; background:var(--panel); } .psq.beside .bhead{ display:flex; }
+  .bhead{ display:none; } .psq .bhead{ display:flex; flex:none; align-items:center; gap:8px; padding:3px 4px 0 14px; font:600 14px -apple-system,system-ui,sans-serif; } .bhead .bed{ min-height:34px; margin-left:auto; } .bhead .chg{ margin-left:0; }
+  .psq .bpane.on{ display:flex; flex:none; overflow:hidden; container-type:inline-size; background:var(--panel2); border-top:1px solid #3a5384; }
+  .psq .bpane.none{ margin:0 10px 4px; border-radius:10px; } .psq .bpane.none .bhead{ padding:0; } .bpane.none .bsc{ display:none; }
+  .psq.shelf .bhead{ cursor:ns-resize; touch-action:none; -webkit-user-select:none; user-select:none; }
+  .bgrip{ display:none; position:relative; z-index:5; flex:none; height:0; cursor:ns-resize; touch-action:none; -webkit-tap-highlight-color:transparent; } .psq.shelf .bgrip, .psq.col .bgrip{ display:block; }
+  .bgrip::before{ content:""; position:absolute; inset:-13px calc(50% - 64px); } .bgrip::after{ content:""; position:absolute; left:calc(50% - 19px); top:-2px; width:38px; height:4px; border-radius:2px; background:#6d8cc4; }
+  @media (hover:hover){ .bgrip::before{ inset:-6px 0; } .bgrip:hover::after, .sizing .bgrip::after{ background:var(--ink); } }
+  .psq.col{ display:grid; grid-template:auto minmax(0,1fr) auto auto / minmax(0,1fr) var(--bw); } .psq.col .sqtop{ grid-area:1/1; } .psq.col .sqr{ grid-area:2/1; } .psq.col .sqst{ grid-area:3/1/4/3; } .psq.col #composer{ grid-area:4/1/5/3; }
+  .psq.col .bpane{ grid-area:1/2/3/3; border-top:0; border-left:1px solid #3a5384; border-bottom:1px solid #3a5384; border-radius:0 calc(var(--S)*.03) 0 0; } .psq.col .bhead{ padding-top:13px; } .psq.col .bhead b{ white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; } @container (max-width:230px){ .psq .bhead small{ display:none; } .psq .bhead .bed{ min-width:30px; } }
+  .psq.col .bgrip{ grid-area:1/2/3/3; justify-self:start; width:0; height:auto; cursor:ew-resize; } .psq.col .bgrip::before{ inset:0 -7px; } .psq.col .bgrip::after{ left:-2px; top:calc(50% - 19px); width:4px; height:38px; }
+  .psq.sizing, .psq.sizing *{ -webkit-user-select:none !important; user-select:none !important; } .psq.sizing .htmlframe{ pointer-events:none; }
   .sqpin{ display:none; flex:none; margin:8px 6px 0 -8px; width:36px; height:32px; padding:0; border:0; background:none; font-size:14px; opacity:.45; filter:grayscale(1); cursor:pointer; -webkit-tap-highlight-color:transparent; }
-  .sqpin.on{ display:block; } .sqpin:hover{ opacity:1; filter:none; } .bstrip.on + .sqtop .sqpin{ margin-top:1px; }
+  .sqpin.on{ display:block; } .sqpin:hover{ opacity:1; filter:none; }
   #fboard{ display:none; flex:0 0 auto; } #fboard.on:has(~ #feed.on){ display:block; border-bottom:1px solid var(--rule); }
-  #fboard .bstrip{ margin:8px 12px; } #fboard.open .bpane{ display:block; max-height:38vh; padding-top:2px; }
+  #fboard.open .bpane{ display:flex; max-height:38vh; }
   /* 🛬 land it: ✕, a tap turns that into a ?, a tap on the ? lands it */
   .psq .sqx{ position:absolute; z-index:6; top:0; right:calc(var(--S)*.05); transform:translateY(-54%); width:22px; height:22px; padding:0; border:0; border-radius:50%; background:#22365c; color:var(--ink);
     font:700 12px -apple-system,system-ui,sans-serif; cursor:pointer; -webkit-tap-highlight-color:transparent; transition:background .22s,color .22s,scale .22s; }
@@ -996,7 +1003,7 @@
       <div id="termwrap"><div id="termhost"></div></div>
       <div id="notewrap"><div id="notehead"></div><div id="notehost"></div></div>
       <div id="emberwrap"><div id="emberhead"></div><iframe id="emberframe" referrerpolicy="no-referrer"></iframe></div>
-      <div id="fboard"><div class="bstrip on"></div><div class="bpane"></div></div>
+      <div id="fboard"><div class="bstrip"></div><div class="bpane"></div></div>
       <div id="feed"></div>
       <div id="jumps"><button id="fold" title="fold / unfold everything">⊟</button><button id="jumptop" title="to the top">↑</button><button id="jumpbot" title="to the bottom">↓</button></div>
       <footer id="composer">
@@ -1888,7 +1895,7 @@ function sqSwitch(id, restore){
 // tells the plane with your next message (server.js boardNote). s.boardWas = the whiteboard when its last turn took off: the
 // lines that differ get a dot. Once the plane has known of a whiteboard (s.boardTold) it shows even when it's empty, as a slim line.
 const BTASK = /^(\s*(?:[-*+]|\d+[.)]) +)\[([ xX])\](?= +\S)/;
-const sqFlip = {}, pgBoard = {};   // plane → its square is flipped to the whiteboard (= the reply that was under it) · open on the full page
+const pgBoard = {};   // plane → its whiteboard is open on the full page
 const hasBoard = (s) => !!(s.board || s.boardTold);
 function boardTasks(t){   // the lines with a box, as mdHtml will draw them (not inside ``` code)
   let code = false;
@@ -1905,25 +1912,28 @@ function boardInfo(s){
     meta: [t.length ? t.filter((x) => x.done).length + "/" + t.length : "", s.boardAt ? ago(s.boardAt) : ""].filter(Boolean).join(" · "),
     changed: s.boardBy === "plane" && (s.boardWas || null) !== s.board && (s.boardAt || 0) >= (s.startedAt || 0) };
 }
-function paintBoard(strip, pane, id, open, fresh){   // open: the pane shows under this strip · fresh: a reply came in behind it
-  const s = sess(id);
-  strip.classList.toggle("none", !s.board); pane.classList.toggle("none", !s.board);
+function paintBoard(pane, id, strip, open){   // in a square: a title and the lines under it · on the full page: the lines fold open (open) under this strip
+  const s = sess(id), put = (el, h) => el._html !== h && (el._html = h, el.innerHTML = h, true);
+  if (!pane.firstChild) pane.innerHTML = `<div class="bhead"></div><div class="bsc"></div>`;
+  const hd = pane.firstElementChild, sc = pane.lastElementChild;
+  pane.classList.toggle("none", !s.board); if (strip) strip.classList.toggle("none", !s.board);
   if (!s.board) {   // wiped: one slim line, a tap writes on it
-    const em = `<small>empty${s.boardAt ? " · " + ago(s.boardAt) : ""}</small>`, tt = `data-board="edit" title="the whiteboard is empty: write on it"`;
-    const sh = `<button class="bgo" ${tt}>📋 <span>whiteboard</span>${em}</button>`, ph = `<div class="bhead" ${tt}>📋 whiteboard${em}<button class="bed" aria-label="write on the whiteboard">✎</button></div>`;
-    if (strip._html !== sh) { strip._html = sh; strip.innerHTML = sh; }
-    if (pane._html !== ph) { pane._html = ph; pane._id = id; pane.innerHTML = ph; }
+    put(strip || hd, `<button class="bgo" data-board="edit" title="the whiteboard is empty: write on it">📋 <span>whiteboard</span><small>empty${s.boardAt ? " · " + ago(s.boardAt) : ""}</small></button>`);
     return;
   }
-  const b = boardInfo(s), ed = `<button class="bed" data-board="edit" aria-label="edit the whiteboard" title="edit or wipe the whiteboard">✎</button>`, sq = !!strip.closest(".psq");
-  const sh = (open && sq ? `<button class="bgo${fresh ? " bnew" : ""}" data-board="flip"><span>‹ ${fresh ? "a new reply" : "the reply"}</span><small>📋 ${esc(b.meta)}</small></button>`
-    : `<button class="bgo" data-board="flip" title="the whiteboard: what stays in view while you talk">${sq ? "" : open ? "▾ " : "▸ "}📋 <span>${esc(b.title)}</span><small>${esc(b.meta)}</small>${b.changed ? `<i class="chg"></i>` : ""}</button>`) + (open ? ed : "");
-  if (strip._html !== sh) { strip._html = sh; strip.innerHTML = sh; }
-  let n = 0;
-  const yours = s.boardBy === "user" && (s.boardAt || 0) > (s.boardTold || 0);
-  const ph = `<div class="bhead">📋 whiteboard<small>${esc(b.meta)}</small>${ed}</div><div class="text md">` + mdHtml(boardDots(s)).replace(/<li>\[([ xX])\] +/g, (_, c) => `<li${c === " " ? "" : ` class="dn"`}><button class="bbox${c === " " ? "" : " on"}" data-board="tick" data-n="${n++}" aria-label="${c === " " ? "tick" : "untick"}">${c === " " ? "" : "✓"}</button>`)
-    .replace(/\uE000/g, `<i class="chg" title="changed in its last turn"></i>`) + `</div>` + (yours ? `<div class="bsay">Your change goes along with your next message.</div>` : "");
-  if (pane._html !== ph) { const top = pane._id === id ? pane.scrollTop : 0; pane._html = ph; pane._id = id; pane.innerHTML = ph; pane.scrollTop = top; }
+  const b = boardInfo(s), ed = `<button class="bed" data-board="edit" aria-label="edit the whiteboard" title="edit or wipe the whiteboard">✎</button>`, dot = `<i class="chg" title="changed in its last turn"></i>`;
+  let md = boardDots(s), n = 0;
+  if (strip) put(strip, `<button class="bgo" data-board="flip" title="the whiteboard: what stays in view while you talk">${open ? "▾ " : "▸ "}📋 <span>${esc(b.title)}</span><small>${esc(b.meta)}</small>${b.changed ? dot : ""}</button>` + (open ? ed : ""));
+  else {   // its heading is the title
+    const h = (/^\s*#{1,6}[ \t][^\n]*\n?/.exec(md) || [""])[0]; md = md.slice(h.length);
+    put(hd, `📋 <b>${h ? esc(b.title) : "whiteboard"}</b><small>${esc(b.meta)}</small>${h.includes("\uE000") ? dot : ""}${ed}`);
+  }
+  const yours = s.boardBy === "user" && (s.boardAt || 0) > (s.boardTold || 0), top = sc.scrollTop;
+  const fresh = pane._id !== id || (s.boardBy === "plane" && pane._at !== s.boardAt);
+  if (put(sc, `<div class="text md">` + mdHtml(md).replace(/<li>\[([ xX])\] +/g, (_, c) => `<li${c === " " ? "" : ` class="dn"`}><button class="bbox${c === " " ? "" : " on"}" data-board="tick" data-n="${n++}" aria-label="${c === " " ? "tick" : "untick"}">${c === " " ? "" : "✓"}</button>`)
+    .replace(/\uE000/g, dot) + `</div>` + (yours ? `<div class="bsay">Your change goes along with your next message.</div>` : ""))) { sc.scrollTop = pane._id === id ? top : 0; pane._v = (pane._v || 0) + 1; }
+  if (fresh) pane._hand = false;
+  pane._id = id; pane._at = s.boardAt;
 }
 function setBoard(id, text, msg){   // your change: the plane hears of it with your next message
   const s = sess(id), was = {}, told = s.boardTold;
@@ -1955,13 +1965,73 @@ document.addEventListener("click", (e) => {
     return setBoard(id, (s.board ? s.board + "\n\n---\n\n" : "") + b.text.trim(), s.board ? "Added to the whiteboard" : "On the whiteboard: it stays there while you talk");
   }
   if (!s.board) return act === "edit" ? boardSheet(id) : undefined;
-  if (act === "flip") { if (view) pgBoard[id] = !(pgBoard[id] ?? wideMode()); else if (id in sqFlip) delete sqFlip[id]; else sqFlip[id] = (lastReply(boxesOf(s)) || {}).key || ""; render(); }
+  if (act === "flip") { pgBoard[id] = !(pgBoard[id] ?? wideMode()); render(); }
   else if (act === "edit") boardSheet(id);
   else if (act === "tick") {
     const l = s.board.split("\n"), x = boardTasks(s.board)[+t.dataset.n]; if (!x) return;
-    l[x.i] = l[x.i].replace(BTASK, `$1[${x.done ? " " : "x"}]`); buzz(8); setBoard(id, l.join("\n"));
+    l[x.i] = l[x.i].replace(BTASK, `$1[${x.done ? " " : "x"}]`); buzz(8); t.closest(".bpane")._hand = true; setBoard(id, l.join("\n"));
   }
 });
+
+// The whiteboard in a square: on a shelf above the box you type in, or a column on the right of a big square. Both it and the reply get
+// what they need; when that's more than there is, the whiteboard gets what the reply leaves, and at least 42%. Dragging its edge (or
+// its title, on a shelf) sets your own share, kept per plane on this device; a double tap on the edge goes back to automatic.
+const shelves = place().shelf || {};   // plane → { h: its share of the height on a shelf, w: of the width as a column }
+const shelfH = ({ R, rn, bn, hd }, v) => {   // R: the room for both · rn, bn: what the reply and the whiteboard need · hd: its title alone
+  if (v == null) return rn + bn <= R ? bn : Math.min(bn, Math.max(.42 * R, R - rn));
+  const h = Math.max(hd, Math.min(v * R, R - 64));
+  return h > bn && rn > R - h ? Math.max(bn, R - rn) : h;   // no empty shelf while the reply has to scroll
+};
+const shelfW = (W, v) => Math.round(Math.max(150, Math.min((v ?? .35) * W, W - 200)));
+function shelve(el, id){
+  const pane = el.querySelector(".bpane"), r = el.querySelector(".sqr"), v = shelves[id] || {};
+  if (el.classList.contains("shelf")) {
+    const sig = [r._key, r._html.length, r.firstElementChild.style.fontSize, r.querySelectorAll("img").length, el.style.height, el.querySelector(".sqtop").offsetHeight, !!el.querySelector(".sqst")._html, pane._v, v.h].join();
+    if (el._shelf === sig) return;
+    const top = r.scrollTop, bt = pane.lastElementChild.scrollTop;
+    r.style.flex = "none"; pane.style.height = "";
+    const rn = r.querySelector(".htmlframe") ? 1e5 : r.offsetHeight, bn = pane.offsetHeight;
+    r.style.flex = ""; pane.style.height = "0";
+    el._room = { rn, bn, R: r.offsetHeight + pane.offsetHeight, hd: pane.firstElementChild.offsetHeight + 1 };
+    pane.style.height = shelfH(el._room, v.h) + "px"; r.scrollTop = top; pane.lastElementChild.scrollTop = bt;
+    el._shelf = sig;
+  } else { pane.style.height = ""; el._shelf = null; if (el.classList.contains("col")) el.style.setProperty("--bw", shelfW(el.clientWidth, v.w) + "px"); }
+  shelfNext(pane);
+}
+function shelfNext(pane){   // what doesn't all fit starts at the first line that's new or still to do, until you scroll it yourself
+  const sc = pane.lastElementChild, n = sc && !pane._hand && sc.scrollHeight > sc.clientHeight + 1 && sc.querySelector(".chg, li:not(.dn) > .bbox");
+  if (n) sc.scrollTop += n.closest("li, p, tr, h1, h2, h3, h4, h5, h6, .text").getBoundingClientRect().top - sc.getBoundingClientRect().top - 3;
+  if (sc) sqMore(sc);
+}
+function shelfEvents(el){
+  const pane = el.querySelector(".bpane"), hand = () => { const sc = pane.lastElementChild; if (sc && sc.scrollHeight > sc.clientHeight + 1) pane._hand = true; };
+  pane.addEventListener("wheel", hand, { passive: true }); pane.addEventListener("touchmove", (e) => { if (e.target.closest(".bsc")) hand(); }, { passive: true });
+  el.addEventListener("mousedown", (e) => { if (e.target.closest(".bgrip, .psq.shelf .bhead") && !e.target.closest("button")) e.preventDefault(); });   // the box you're typing in keeps the keyboard
+  el.addEventListener("pointerdown", (e) => {
+    const g = e.target.closest(".bgrip, .psq.shelf .bhead"), id = el.dataset.tar; if (!g || e.button > 0 || el._drag || e.target.closest("button")) return;
+    const col = el.classList.contains("col"), k = col ? "w" : "h", at = col ? e.clientX : e.clientY, was = col ? pane.offsetWidth : pane.offsetHeight, pid = e.pointerId;
+    const mine = (v) => { const m = { ...shelves[id] }; if (v == null) delete m[k]; else m[k] = v; shelves[id] = m; };
+    const old = (shelves[id] || {})[k]; let moved = false;
+    el._drag = true; g.setPointerCapture(pid);
+    const move = (ev) => {
+      if (ev.pointerId !== pid) return;
+      const d = at - (col ? ev.clientX : ev.clientY); if (!moved && Math.abs(d) < 4) return;
+      moved = true; el.classList.add("sizing");
+      if (col) { const W = el.clientWidth, w = shelfW(W, (was + d) / W); mine(w / W); el.style.setProperty("--bw", w + "px"); }
+      else { const h = shelfH(el._room, (was + d) / el._room.R); mine(h / el._room.R); pane.style.height = h + "px"; }
+      shelfNext(pane); sqMore(el.querySelector(".sqr"));
+    };
+    const done = (ev) => {
+      if (ev.pointerId !== pid) return;
+      g.removeEventListener("pointermove", move); for (const t of ["pointerup", "pointercancel"]) g.removeEventListener(t, done);
+      el._drag = false; el.classList.remove("sizing");
+      if (!moved) { const two = Date.now() - (el._tap || 0) < 400; el._tap = two ? 0 : Date.now(); if (!two || old == null) return; mine(null); buzz(8); }
+      placePut((p) => { p.shelf = Object.fromEntries(Object.entries(shelves).filter(([f, v]) => sessions()[f] && Object.keys(v).length)); });
+      el.querySelector(".sqr")._fit = null; el._shelf = null; render();
+    };
+    g.addEventListener("pointermove", move); for (const t of ["pointerup", "pointercancel"]) g.addEventListener(t, done);
+  });
+}
 
 const lastReply = (bs) => bs.filter((b) => b.role === "ai" && String(b.text || "").trim()).pop();
 function renderSquare(el, id, kb){   // kb: typing on a phone
@@ -1970,12 +2040,9 @@ function renderSquare(el, id, kb){   // kb: typing on a phone
   const h = !b ? `<div class="text none">${planeLoaded(id) ? "Nothing from it yet" : "loading…"}</div>`
     : `<div class="text${fmt === "md" ? " md" : ""}${b.err ? " err" : ""}">${fmt === "html" ? `<iframe class="htmlframe" sandbox="allow-scripts"></iframe>` : fmt === "md" ? mdHtml(b.text) : esc(b.text)}</div>`
       + (imgs.length ? `<div class="pastethumbs">${imgs.map((u) => `<img data-pimg="${esc(u)}" alt="${esc(u)}" onclick="this.classList.toggle('big')">`).join("")}</div>` : "");
-  // 📋 the whiteboard: beside the square if there's room, else a strip on top that flips the square over
-  if (!s.board) delete sqFlip[id];
-  const side = tarV ? 0 : Math.min(460, (tarW - APRON_S) / 2 - 26), has = hasBoard(s), beside = has && side >= 210, flip = !!s.board && !beside && id in sqFlip, pane = el.querySelector(".bpane");
-  el.classList.toggle("beside", beside); el.classList.toggle("flip", flip); el.style.setProperty("--bw", side + "px");
-  el.querySelector(".bstrip").classList.toggle("on", has);
-  if (has) paintBoard(el.querySelector(".bstrip"), pane, id, flip, flip && sqFlip[id] !== (b ? b.key : ""));
+  const has = hasBoard(s), col = !!s.board && APRON_S > 560, pane = el.querySelector(".bpane");
+  el.classList.toggle("col", col); el.classList.toggle("shelf", !!s.board && !col); pane.classList.toggle("on", has);
+  if (has) paintBoard(pane, id);
   el.querySelector(".sqpin").classList.toggle("on", !!b && !b.err && fmt !== "html" && !(s.board || "").includes(b.text.trim()));
   // a reminder on top: the last thing you said (not a timer or a pump), two small lines of it; a tap shows the rest
   const mine = bs.filter((x) => x.role === "user" && !x.brief && !x.board && String(x.text || "").trim()), last = mine[mine.length - 1], wake = String(s.wakeText || "").trim() || "⏰ wake";
@@ -2001,22 +2068,19 @@ function renderSquare(el, id, kb){   // kb: typing on a phone
   r.classList.toggle("old", !!(b && said));
   // the type shrinks so the whole response shows. If that's not enough, the square grows down into the empty space a tall
   // screen has under it; a response too long even for that gets a normal size and scrolls, from its top.
-  const fit = [key, sig.length, mk, !!st, APRON_S, kb ? "" : tarH, has && !beside && (s.board ? 2 : 1)].join();
-  if (flip) {   // the whiteboard is what shows: the same for it (the reply is measured again when it's back)
-    const bf = [id, pane._html.length, APRON_S, kb ? "" : tarH].join();
-    if (pane._fit !== bf || r._fit) {
-      r._fit = null; pane._fit = bf;
-      if (!kb) { el._tall = false; el.style.height = APRON_S + "px"; const over = pane.scrollHeight - pane.clientHeight; if (over > 1 && sqTall() > APRON_S + 20) { el._tall = APRON_S + over; el.style.height = Math.min(sqTall(), el._tall) + "px"; } }
-    }
-  } else if (r._fit !== fit && !(r._len === key + sig.length && (kb || typingNow() && box.value))) {   // not under you while you type
-    const t = r.firstElementChild, big = APRON_S > 560, low = big ? 13.5 : 12;
+  const mySh = (shelves[id] || {})[col ? "w" : "h"], fit = [key, sig.length, mk, !!st, APRON_S, kb ? "" : tarH, has && (s.board ? [pane._v, col, mySh] : 1)].join();
+  if (r._fit !== fit && !el._drag && !(r._len === key + sig.length && (kb || typingNow() && box.value))) {   // not under you while you type
+    const t = r.firstElementChild, big = APRON_S > 560, low = big ? 13.5 : 12, sc = pane.lastElementChild, size = (big ? 16 : 14) + "px", was = [r.scrollTop, sc && sc.scrollTop];
     const tryAll = () => { for (let px = big ? 18 : 16; px >= low; px -= .5) { t.style.fontSize = px + "px"; if (r.scrollHeight <= r.clientHeight + 1) return true; } };
     if (!kb) { el._tall = false; el.style.height = APRON_S + "px"; }
-    let ok = tryAll();
-    if (!ok && !kb && sqTall() > APRON_S + 20) { el._tall = 1e9; el.style.height = sqTall() + "px"; ok = tryAll(); }
-    if (!ok) t.style.fontSize = (big ? 16 : 14) + "px";
+    pane.style.height = ""; el._shelf = null; if (col) shelve(el, id);   // on a shelf: first see if all of the whiteboard and all of the reply fit
+    let ok = tryAll() && !(s.board && !col && fmt === "html" && r.clientHeight < 240);   // (a page takes what it gets)
+    if (!(ok && (!col || sc.scrollHeight <= sc.clientHeight + 1)) && !kb && sqTall() > APRON_S + 20) { el._tall = 1e9; el.style.height = sqTall() + "px"; ok = tryAll(); }
+    if (!ok) t.style.fontSize = size;
+    if (s.board && !col && mySh != null) { shelve(el, id); if (!tryAll()) t.style.fontSize = size; }   // your own share: the type for that
     r._fit = fit; r._len = key + sig.length;
-  }
+    shelve(el, id); r.scrollTop = was[0]; if (sc && pane._hand) sc.scrollTop = was[1];   // (measuring moved them)
+  } else shelve(el, id);
   sqMore(r);
 }
 const sqTall = () => (tarH + APRON_S) / 2 - 10;
@@ -2069,9 +2133,9 @@ function renderTarmac(){
     if (!el) {
       el = document.createElement("div");
       el.className = "apron" + (sq ? " psq" : ""); el.dataset.tar = f;
-      el.innerHTML = sq ? `<div class="bstrip"></div><div class="sqtop"><div class="sqme" title="the last thing you said; tap for all of it"></div><button class="sqpin" data-board="pin" title="keep this reply in view: put it on the plane's 📋 whiteboard" aria-label="put this reply on the whiteboard">📌</button></div><div class="sqr"></div><div class="bpane"></div><div class="sqst"></div><button class="sqfull" title="the full page: every box, files, terminal, flight plan">⤢ full page</button><button class="sqx" title="land it: off the tarmac, into the 🛖 hangar" aria-label="land it"><span class="x">✕</span><span class="q">?</span></button><div class="legend"></div>` : `<div class="tiles"></div><div class="selbox"></div><div class="nobody"></div>${f ? "" : `<button class="hangarbtn" title="the planes you've landed: bring one back, or delete it for good"></button>`}<button class="addplane" aria-label="new">＋</button><div class="legend"></div>`;
+      el.innerHTML = sq ? `<div class="sqtop"><div class="sqme" title="the last thing you said; tap for all of it"></div><button class="sqpin" data-board="pin" title="keep this reply in view: put it on the plane's 📋 whiteboard" aria-label="put this reply on the whiteboard">📌</button></div><div class="sqr"></div><div class="bgrip" title="drag to resize; double-click for automatic"></div><div class="bpane"></div><div class="sqst"></div><button class="sqfull" title="the full page: every box, files, terminal, flight plan">⤢ full page</button><button class="sqx" title="land it: off the tarmac, into the 🛖 hangar" aria-label="land it"><span class="x">✕</span><span class="q">?</span></button><div class="legend"></div>` : `<div class="tiles"></div><div class="selbox"></div><div class="nobody"></div>${f ? "" : `<button class="hangarbtn" title="the planes you've landed: bring one back, or delete it for good"></button>`}<button class="addplane" aria-label="new">＋</button><div class="legend"></div>`;
       rail.appendChild(el);
-      if (sq) el.querySelector(".sqr").addEventListener("scroll", (e) => sqMore(e.target), { passive: true });
+      if (sq) { el.addEventListener("scroll", (e) => e.target.matches(".sqr, .bsc") && sqMore(e.target), { passive: true, capture: true }); shelfEvents(el); }
       if (had) { el.style.setProperty(tarV ? "--iy" : "--ix", "70px"); el.classList.add("in"); setTimeout(() => el.classList.remove("in"), 320); }
     }
     el.classList.toggle("sub", !!f && !sq);
@@ -3135,7 +3199,7 @@ function renderSession(){
   composer.classList.toggle("on", !termOn);
   const fb$ = $("fboard"), fbo = !!s.board && (pgBoard[view] ?? wide);
   fb$.classList.toggle("on", hasBoard(s)); fb$.classList.toggle("open", fbo);
-  if (hasBoard(s)) paintBoard(fb$.firstElementChild, fb$.lastElementChild, view, fbo);
+  if (hasBoard(s)) paintBoard(fb$.lastElementChild, view, fb$.firstElementChild, fbo);
   if (wide || pg) {
     if (!exp[view]) { lastRunSeen[view] = s.lastRunEndedAt || 0; colsFor = view; if (expState().gitMode) loadGit(); else renderExplorer(); renderFileView(); }
     else if (colsFor !== view) { colsFor = view; lastRunSeen[view] = s.lastRunEndedAt || 0; refreshFs(); }  // columns still show another plane
